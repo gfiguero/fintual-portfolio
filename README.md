@@ -39,5 +39,11 @@ comprado y un segundo rebalanceo no genera órdenes.
   modelo, pero se verifican ambos: uno mira el estado final y el otro el flujo
   de órdenes.
 - **Precios `Float`.** Quedan fuera del dominio (decisión de usar `Rational`).
-  Con `Float`, un portafolio balanceado genera órdenes espurias del orden de
-  `1e-16` acciones; ver "Límites conocidos" en CLAUDE.md.
+  Con `Float`, un portafolio balanceado calcularía órdenes espurias del orden de
+  `1e-16` acciones, que el guardrail de cuadratura bloquea; ver "Límites
+  conocidos" en CLAUDE.md.
+
+## Guardrails vs. tests
+
+Los tests y las evals corren antes de publicar y demuestran que el código es correcto con los casos que elegimos.
+Los guardrails corren en cada llamada a `rebalance`, con datos reales, y bloquean con `Portfolio::GuardrailViolation` cualquier entrada o resultado inválido que los tests no anticiparon.

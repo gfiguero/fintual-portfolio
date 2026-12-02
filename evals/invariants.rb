@@ -19,10 +19,16 @@ module Invariants
         weights_match: within_tolerance?(max_weight_error),
         no_oversell: orders.none? { |o| o.side == :sell && o.quantity > holdings.fetch(o.stock, 0) },
         self_financed: within_tolerance?(traded(orders, :sell) - traded(orders, :buy)),
-        idempotent: Portfolio.new(holdings: after, target_allocation: target_allocation).rebalance.empty?
+        idempotent: idempotent?(after, target_allocation)
       },
       max_weight_error: max_weight_error
     )
+  end
+
+  def idempotent?(holdings, target_allocation)
+    Portfolio.new(holdings: holdings, target_allocation: target_allocation).rebalance.empty?
+  rescue Portfolio::GuardrailViolation
+    false
   end
 
   def apply(orders, holdings)

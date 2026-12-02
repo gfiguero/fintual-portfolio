@@ -87,7 +87,7 @@ class PortfolioTest < Minitest::Test
   end
 
   def test_rejects_target_allocation_not_summing_one
-    assert_raises(ArgumentError) do
+    assert_raises(Portfolio::GuardrailViolation) do
       Portfolio.new(
         holdings: { @meta => 1 },
         target_allocation: { @meta => Rational(2, 5), @aapl => Rational(2, 5) }
@@ -96,7 +96,7 @@ class PortfolioTest < Minitest::Test
   end
 
   def test_rejects_negative_target_weights
-    assert_raises(ArgumentError) do
+    assert_raises(Portfolio::GuardrailViolation) do
       Portfolio.new(
         holdings: { @meta => 1 },
         target_allocation: { @meta => Rational(3, 2), @aapl => Rational(-1, 2) }

@@ -32,7 +32,7 @@ module Evaluation
     holdings, target = build(scenario)
     orders = Portfolio.new(holdings: holdings, target_allocation: target).rebalance
     Result.new(name: scenario[:name], orders: orders, report: Invariants.check(holdings, target, orders), error: nil)
-  rescue ArgumentError => e
+  rescue Portfolio::GuardrailViolation => e
     Result.new(name: scenario[:name], orders: [], report: nil, error: e)
   end
 

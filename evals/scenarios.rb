@@ -1,3 +1,5 @@
+require "portfolio"
+
 SCENARIOS = [
   {
     name: "ya balanceado",
@@ -67,6 +69,6 @@ SCENARIOS = [
     prices: { "META" => 100, "AAPL" => 50 },
     holdings: { "META" => 4, "AAPL" => 12 },
     target: { "META" => 2/5r, "AAPL" => 2/5r },
-    expected: ArgumentError
+    expected: Portfolio::GuardrailViolation
   }
 ].freeze

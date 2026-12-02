@@ -43,7 +43,7 @@ optimización; queda fuera de alcance.
 ### 2. La distribución objetivo debe sumar exactamente 1
 
 Si no suma 1, o si algún peso es negativo, `Portfolio.new` lanza
-`ArgumentError`. Se prefiere fallar temprano a normalizar en silencio
+`Portfolio::GuardrailViolation` (ver "Guardrails"). Se prefiere fallar temprano a normalizar en silencio
 (40/40 → 50/50 escondería un error de tipeo) o a inventar un concepto de
 efectivo. Los pesos deben ser `Rational` (o enteros) porque la suma se compara
 exactamente, sin tolerancia.
@@ -81,8 +81,8 @@ Cada ciclo es un commit (`git log --reverse`).
    Se corrigió usando `Rational(numerador, precio)`.
 6. Propiedad: aplicar las órdenes deja la distribución exacta y lo vendido
    financia lo comprado. Pasó sin cambios; se validó con una mutación.
-7. Distribución que no suma 1 → `ArgumentError`.
-8. Peso negativo → `ArgumentError`.
+7. Distribución que no suma 1 → `ArgumentError` (hoy `GuardrailViolation`).
+8. Peso negativo → `ArgumentError` (hoy `GuardrailViolation`).
 9. `rebalance` no muta. Pasó sin cambios; se validó con una mutación.
 
 10. Verificador de invariantes (`evals/invariants.rb`). Cada invariante tiene
@@ -90,6 +90,10 @@ Cada ciclo es un commit (`git log --reverse`).
 11. Diez escenarios como datos (`evals/scenarios.rb`). Todos pasaron sin
     cambios en `Portfolio`.
 12. 500 portafolios aleatorios con semilla 42. Todos pasaron.
+13. Guardrails en `rebalance` con `Portfolio::GuardrailViolation`. Nueve tests
+    en rojo primero (siete nuevos y los dos de `ArgumentError` del constructor).
+    El arnés de evals se adaptó: la idempotencia cuenta como fallida si el
+    estado resultante viola un guardrail.
 
 Los tests que pasan sin cambios en el código (6 y 9) verifican invariantes del
 comportamiento ya construido; para no confiar en un test que nunca falló, se
@@ -101,36 +105,52 @@ detecta.
 Decisiones ya tomadas que dejan casos fuera de alcance a propósito.
 
 - **Precios `Float` (decidido: límite documentado).** El cálculo solo es exacto
-  con precios `Rational` o enteros. Con `Float` aparecen órdenes espurias: META
-  a 0.1 y AAPL a 0.2, 3 META y 1 AAPL con objetivo 60/40 (ya balanceado) genera
-  una venta de 5.55e-16 META y fallan cuatro invariantes. Se descartaron, por
+  con precios `Rational` o enteros. Con `Float`, META a 0.1 y AAPL a 0.2, 3 META
+  y 1 AAPL con objetivo 60/40 (ya balanceado) calcularía una venta espuria de
+  5.55e-16 META; desde el ciclo 13 el guardrail de cuadratura la bloquea con
+  `GuardrailViolation` ("las ventas (5.55e-17) y las compras (0) no cuadran"),
+  así que con `Float` `rebalance` puede fallar en vez de responder. Se descartaron, por
   ahora, convertir con `current_price.to_r` y redondear cantidades con una
   tolerancia mayor que 0; ambas cambian el diseño. Los escenarios y los
   portafolios aleatorios usan solo precios `Rational`.
 - **Solo fracciones de acción** (decisión 1). Operar con acciones enteras
   requeriría una estrategia de redondeo y una tolerancia en las invariantes.
 
+## Guardrails
+
+`rebalance` valida su entrada y su salida y, si algo falla, lanza
+`Portfolio::GuardrailViolation` con un mensaje que nombra la acción y los
+valores. Nunca corrige: bloquea.
+
+- Entrada, en `Portfolio.new` y otra vez en `rebalance`: la distribución suma 1,
+  ningún peso es negativo, ninguna cantidad es negativa. Repetirlas en
+  `rebalance` detecta hashes modificados después de construir.
+- Entrada, solo en `rebalance`: todo precio (de acciones poseídas y objetivo) es
+  positivo. El precio se lee al rebalancear porque cambia en el tiempo.
+- Salida: ninguna venta supera lo que se tiene, y el valor vendido es igual al
+  comprado (exacto, tolerancia 0).
+- Los guardrails de salida no se pueden activar con la API pública mientras el
+  cálculo sea correcto: protegen contra bugs futuros. Sus tests usan una
+  subclase que reemplaza el método privado `compute_orders` por uno defectuoso.
+
 ## Pendiente por decidir
 
 Casos que hoy no se validan ni se manejan. Cada uno sería un ciclo TDD más.
+Los precios no positivos y las cantidades negativas ya están resueltos por los
+guardrails.
 
-1. **Precio 0 o negativo.** Hoy un precio 0 lanza `ZeroDivisionError` y uno
-   negativo produce órdenes sin sentido. Opciones: `ArgumentError` al
-   construir el `Stock` o el `Portfolio`, o dejarlo.
-2. **Cantidades negativas en `holdings`** (posiciones cortas). Hoy se aceptan y
-   se rebalancean como si fueran válidas. Opciones: `ArgumentError`, o
-   soportar posiciones cortas explícitamente.
-3. **Pesos `Float` en la distribución.** Hoy se exige suma exacta a 1, por lo
+1. **Pesos `Float` en la distribución.** Hoy se exige suma exacta a 1, por lo
    que `[0.01, 0.29, 0.7]` se rechaza. Opciones: mantener el rechazo, aceptar
    una tolerancia (p. ej. `1e-9`), o convertir con `rationalize`.
-4. **Identidad de `Stock`.** Las claves usan la identidad del objeto: dos
+2. **Identidad de `Stock`.** Las claves usan la identidad del objeto: dos
    `Stock.new("META", 100)` distintos son dos acciones diferentes, y el
    rebalanceo podría vender una y comprar la otra. Opciones: igualdad por
    símbolo (`eql?` y `hash`), o exigir una única instancia por acción.
-5. **Referencia al hash recibido.** `Portfolio` guarda los hashes sin copiarlos:
-   si quien lo llama los modifica después, el portfolio ve el cambio.
-   Opciones: `dup.freeze` en el constructor, o dejarlo.
-6. **Comisiones y monto mínimo de orden.** Hoy no existen; el rebalanceo puede
+3. **Referencia al hash recibido.** `Portfolio` guarda los hashes sin copiarlos:
+   si quien lo llama los modifica después, el portfolio ve el cambio. Los
+   guardrails bloquean los cambios que dejan datos inválidos, pero no los
+   válidos. Opciones: `dup.freeze` en el constructor, o dejarlo.
+4. **Comisiones y monto mínimo de orden.** Hoy no existen; el rebalanceo puede
    emitir órdenes muy pequeñas. Opciones: umbral mínimo por orden, o costo por
    operación que se descuente del valor total.
 
