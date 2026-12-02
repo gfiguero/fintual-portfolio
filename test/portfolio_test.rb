@@ -86,6 +86,15 @@ class PortfolioTest < Minitest::Test
     assert_equal sold, bought
   end
 
+  def test_rejects_target_allocation_not_summing_one
+    assert_raises(ArgumentError) do
+      Portfolio.new(
+        holdings: { @meta => 1 },
+        target_allocation: { @meta => Rational(2, 5), @aapl => Rational(2, 5) }
+      )
+    end
+  end
+
   private
 
   def apply(orders, holdings)
