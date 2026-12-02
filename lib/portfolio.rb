@@ -14,6 +14,7 @@ class Portfolio
     guard_allocation!
     guard_quantities!
     guard_prices!
+    guard_consistent_prices!
     orders = compute_orders
     guard_no_oversell!(orders)
     guard_balanced!(orders)
@@ -46,6 +47,15 @@ class Portfolio
     stocks.each do |stock|
       price = stock.current_price
       violation!("el precio de #{stock.symbol} debe ser positivo: #{price}") unless price.positive?
+    end
+  end
+
+  def guard_consistent_prices!
+    @target_allocation.each_key do |stock|
+      held, = @holdings.assoc(stock)
+      next if held.nil? || held.current_price == stock.current_price
+
+      violation!("#{stock.symbol} tiene precios distintos: #{held.current_price} y #{stock.current_price}")
     end
   end
 

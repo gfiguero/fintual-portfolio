@@ -100,6 +100,8 @@ Cada ciclo es un commit (`git log --reverse`).
 14. Igualdad de `Stock` por símbolo. **El test encontró el bug**: con otra
     instancia de META en la distribución, el rebalanceo vendía las 6 META
     poseídas y compraba 4 de la "otra" META, en vez de vender 2.
+15. Guardrail de precios distintos para un mismo símbolo. Antes se usaba en
+    silencio el precio de la instancia de las posiciones.
 
 Los tests que pasan sin cambios en el código (6 y 9) verifican invariantes del
 comportamiento ya construido; para no confiar en un test que nunca falló, se
@@ -133,6 +135,9 @@ valores. Nunca corrige: bloquea.
   `rebalance` detecta hashes modificados después de construir.
 - Entrada, solo en `rebalance`: todo precio (de acciones poseídas y objetivo) es
   positivo. El precio se lee al rebalancear porque cambia en el tiempo.
+- Entrada, solo en `rebalance`: si una acción aparece con instancias distintas
+  en las posiciones y en la distribución (mismo símbolo), ambas deben tener el
+  mismo precio. Si no, no hay forma de saber cuál usar.
 - Salida: ninguna venta supera lo que se tiene, y el valor vendido es igual al
   comprado (exacto, tolerancia 0).
 - Los guardrails de salida no se pueden activar con la API pública mientras el
@@ -143,20 +148,17 @@ valores. Nunca corrige: bloquea.
 
 Casos que hoy no se validan ni se manejan. Cada uno sería un ciclo TDD más.
 Ya resueltos: precios no positivos y cantidades negativas (guardrails, ciclo
-13) e identidad de `Stock` (igualdad por símbolo, ciclo 14).
+13), identidad de `Stock` (igualdad por símbolo, ciclo 14) y precios distintos
+para un mismo símbolo (guardrail, ciclo 15).
 
 1. **Pesos `Float` en la distribución.** Hoy se exige suma exacta a 1, por lo
    que `[0.01, 0.29, 0.7]` se rechaza. Opciones: mantener el rechazo, aceptar
    una tolerancia (p. ej. `1e-9`), o convertir con `rationalize`.
-2. **Mismo símbolo con precios distintos.** Desde el ciclo 14, si las posiciones
-   tienen META a 100 y la distribución META a 120, se usa el precio de la
-   instancia de las posiciones y el otro se ignora sin aviso. Opciones: un
-   guardrail que rechace precios distintos para un mismo símbolo, o dejarlo.
-3. **Referencia al hash recibido.** `Portfolio` guarda los hashes sin copiarlos:
+2. **Referencia al hash recibido.** `Portfolio` guarda los hashes sin copiarlos:
    si quien lo llama los modifica después, el portfolio ve el cambio. Los
    guardrails bloquean los cambios que dejan datos inválidos, pero no los
    válidos. Opciones: `dup.freeze` en el constructor, o dejarlo.
-4. **Comisiones y monto mínimo de orden.** Hoy no existen; el rebalanceo puede
+3. **Comisiones y monto mínimo de orden.** Hoy no existen; el rebalanceo puede
    emitir órdenes muy pequeñas. Opciones: umbral mínimo por orden, o costo por
    operación que se descuente del valor total.
 

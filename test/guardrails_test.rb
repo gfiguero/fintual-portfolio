@@ -47,6 +47,16 @@ class GuardrailsTest < Minitest::Test
     assert_match "el precio de NVDA debe ser positivo: -5", error.message
   end
 
+  def test_blocks_same_symbol_with_different_prices
+    portfolio = Portfolio.new(
+      holdings: { Stock.new("META", 100) => 1 },
+      target_allocation: { Stock.new("META", 120) => 1/2r, @aapl => 1/2r }
+    )
+
+    error = assert_raises(Portfolio::GuardrailViolation) { portfolio.rebalance }
+    assert_match "META tiene precios distintos: 100 y 120", error.message
+  end
+
   def test_blocks_selling_more_than_held
     portfolio = with_faulty_orders(sell(@meta, 7), buy(@aapl, 14))
 
