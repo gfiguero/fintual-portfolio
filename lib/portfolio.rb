@@ -11,8 +11,6 @@ class Portfolio
   end
 
   def rebalance
-    guard_allocation!
-    guard_quantities!
     guard_prices!
     guard_consistent_prices!
     orders = compute_orders

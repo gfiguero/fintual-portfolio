@@ -108,6 +108,9 @@ Cada ciclo es un commit (`git log --reverse`).
     después de construir ya no afecta al portfolio (en rojo pedía vender 37.6
     META). Se eliminaron dos tests de guardrails que modificaban los hashes
     después de construir, porque ese escenario ya no puede ocurrir.
+17. Refactor: se quita de `rebalance` la revalidación de distribución y
+    cantidades, que desde el ciclo 16 no tenía efecto observable. Los tests no
+    cambian y siguen en verde.
 
 Los tests que pasan sin cambios en el código (6 y 9) verifican invariantes del
 comportamiento ya construido; para no confiar en un test que nunca falló, se
@@ -136,12 +139,10 @@ Decisiones ya tomadas que dejan casos fuera de alcance a propósito.
 `Portfolio::GuardrailViolation` con un mensaje que nombra la acción y los
 valores. Nunca corrige: bloquea.
 
-- Entrada, en `Portfolio.new` y otra vez en `rebalance`: la distribución suma 1,
-  ningún peso es negativo, ninguna cantidad es negativa. Desde el ciclo 16 el
-  constructor guarda copias congeladas de los hashes, así que la repetición en
-  `rebalance` ya no se puede activar desde fuera: es redundante (si se quita,
-  todos los tests siguen pasando). Se mantiene por la decisión "ambos
-  lugares"; ver "Pendiente por decidir".
+- Entrada, en `Portfolio.new`: la distribución suma 1, ningún peso es
+  negativo, ninguna cantidad es negativa. Como el constructor guarda copias
+  congeladas de los hashes (ciclo 16), estos datos no pueden cambiar después
+  y no hace falta revalidarlos en `rebalance` (se quitó en el ciclo 17).
 - Entrada, solo en `rebalance`: todo precio (de acciones poseídas y objetivo) es
   positivo. El precio se lee al rebalancear porque cambia en el tiempo.
 - Entrada, solo en `rebalance`: si una acción aparece con instancias distintas
@@ -158,17 +159,14 @@ valores. Nunca corrige: bloquea.
 Casos que hoy no se validan ni se manejan. Cada uno sería un ciclo TDD más.
 Ya resueltos: precios no positivos y cantidades negativas (guardrails, ciclo
 13), identidad de `Stock` (igualdad por símbolo, ciclo 14), precios distintos
-para un mismo símbolo (guardrail, ciclo 15) y referencia a los hashes
-recibidos (`dup.freeze`, ciclo 16).
+para un mismo símbolo (guardrail, ciclo 15), referencia a los hashes
+recibidos (`dup.freeze`, ciclo 16) y revalidación redundante en `rebalance`
+(quitada, ciclo 17).
 
 1. **Pesos `Float` en la distribución.** Hoy se exige suma exacta a 1, por lo
    que `[0.01, 0.29, 0.7]` se rechaza. Opciones: mantener el rechazo, aceptar
    una tolerancia (p. ej. `1e-9`), o convertir con `rationalize`.
-2. **Revalidación redundante en `rebalance`.** Desde el ciclo 16 repetir en
-   `rebalance` las validaciones de distribución y cantidades no tiene efecto
-   observable. Opciones: quitarla (las validaciones quedan solo en el
-   constructor) o mantenerla como defensa en profundidad sin test que la cubra.
-3. **Comisiones y monto mínimo de orden.** Hoy no existen; el rebalanceo puede
+2. **Comisiones y monto mínimo de orden.** Hoy no existen; el rebalanceo puede
    emitir órdenes muy pequeñas. Opciones: umbral mínimo por orden, o costo por
    operación que se descuente del valor total.
 
