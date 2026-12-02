@@ -130,6 +130,14 @@ Decisiones ya tomadas que dejan casos fuera de alcance a propósito.
   ahora, convertir con `current_price.to_r` y redondear cantidades con una
   tolerancia mayor que 0; ambas cambian el diseño. Los escenarios y los
   portafolios aleatorios usan solo precios `Rational`.
+- **Pesos `Float` (decidido: se rechazan si no suman exactamente 1).** La suma
+  de la distribución se compara sin tolerancia, así que algunos pesos `Float`
+  que "deberían" sumar 1 se rechazan con `GuardrailViolation`: por ejemplo
+  `[0.01, 0.29, 0.7].sum` es `0.9999999999999999`. Es coherente con la
+  tolerancia 0 del resto del proyecto: los pesos se expresan como `Rational`
+  (`2/5r`) o enteros. Se descartaron aceptar una tolerancia (p. ej. `1e-9`) y
+  convertir con `rationalize`, porque ambas aceptarían en silencio
+  distribuciones que no suman 1.
 - **Solo fracciones de acción** (decisión 1). Operar con acciones enteras
   requeriría una estrategia de redondeo y una tolerancia en las invariantes.
 
@@ -160,13 +168,11 @@ Casos que hoy no se validan ni se manejan. Cada uno sería un ciclo TDD más.
 Ya resueltos: precios no positivos y cantidades negativas (guardrails, ciclo
 13), identidad de `Stock` (igualdad por símbolo, ciclo 14), precios distintos
 para un mismo símbolo (guardrail, ciclo 15), referencia a los hashes
-recibidos (`dup.freeze`, ciclo 16) y revalidación redundante en `rebalance`
-(quitada, ciclo 17).
+recibidos (`dup.freeze`, ciclo 16), revalidación redundante en `rebalance`
+(quitada, ciclo 17) y pesos `Float` (se mantiene el rechazo; ver "Límites
+conocidos").
 
-1. **Pesos `Float` en la distribución.** Hoy se exige suma exacta a 1, por lo
-   que `[0.01, 0.29, 0.7]` se rechaza. Opciones: mantener el rechazo, aceptar
-   una tolerancia (p. ej. `1e-9`), o convertir con `rationalize`.
-2. **Comisiones y monto mínimo de orden.** Hoy no existen; el rebalanceo puede
+1. **Comisiones y monto mínimo de orden.** Hoy no existen; el rebalanceo puede
    emitir órdenes muy pequeñas. Opciones: umbral mínimo por orden, o costo por
    operación que se descuente del valor total.
 
