@@ -16,4 +16,16 @@ class PortfolioTest < Minitest::Test
 
     assert_empty portfolio.rebalance
   end
+
+  def test_sells_overweight_and_buys_underweight
+    portfolio = Portfolio.new(
+      holdings: { @meta => 6, @aapl => 8 },
+      target_allocation: { @meta => Rational(2, 5), @aapl => Rational(3, 5) }
+    )
+
+    assert_equal [
+      Order.new(stock: @meta, side: :sell, quantity: 2),
+      Order.new(stock: @aapl, side: :buy, quantity: 4)
+    ], portfolio.rebalance
+  end
 end
