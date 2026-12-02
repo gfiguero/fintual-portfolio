@@ -40,4 +40,18 @@ class PortfolioTest < Minitest::Test
       Order.new(stock: @aapl, side: :buy, quantity: 12)
     ], portfolio.rebalance
   end
+
+  def test_sells_entire_position_outside_target
+    tsla = Stock.new("TSLA", 200)
+    portfolio = Portfolio.new(
+      holdings: { @meta => 4, @aapl => 12, tsla => 5 },
+      target_allocation: { @meta => Rational(2, 5), @aapl => Rational(3, 5) }
+    )
+
+    assert_equal [
+      Order.new(stock: tsla, side: :sell, quantity: 5),
+      Order.new(stock: @meta, side: :buy, quantity: 4),
+      Order.new(stock: @aapl, side: :buy, quantity: 12)
+    ], portfolio.rebalance
+  end
 end

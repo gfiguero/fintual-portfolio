@@ -19,7 +19,7 @@ class Portfolio
   end
 
   def order_for(stock, total)
-    target_value = total * @target_allocation[stock]
+    target_value = total * @target_allocation.fetch(stock, 0)
     delta = (target_value - value_of(stock)) / stock.current_price
     return if delta.zero?
 
