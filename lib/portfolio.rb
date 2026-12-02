@@ -2,8 +2,7 @@ require "order"
 
 class Portfolio
   def initialize(holdings:, target_allocation:)
-    raise ArgumentError, "target allocation must sum to 1" unless target_allocation.values.sum == 1
-
+    validate!(target_allocation)
     @holdings = holdings
     @target_allocation = target_allocation
   end
@@ -15,6 +14,12 @@ class Portfolio
   end
 
   private
+
+  def validate!(target_allocation)
+    weights = target_allocation.values
+    raise ArgumentError, "target weights must not be negative" if weights.any?(&:negative?)
+    raise ArgumentError, "target allocation must sum to 1" unless weights.sum == 1
+  end
 
   def stocks
     @holdings.keys | @target_allocation.keys

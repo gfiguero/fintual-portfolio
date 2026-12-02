@@ -95,6 +95,15 @@ class PortfolioTest < Minitest::Test
     end
   end
 
+  def test_rejects_negative_target_weights
+    assert_raises(ArgumentError) do
+      Portfolio.new(
+        holdings: { @meta => 1 },
+        target_allocation: { @meta => Rational(3, 2), @aapl => Rational(-1, 2) }
+      )
+    end
+  end
+
   private
 
   def apply(orders, holdings)
