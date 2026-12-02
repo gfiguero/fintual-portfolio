@@ -55,3 +55,9 @@ pequeñas y supone que operar no cuesta nada. Agregarlos obligaría a aceptar
 pesos finales inexactos (tolerancia mayor que 0) y a modelar la caja residual,
 así que quedan como trabajo futuro: el diseño y cómo cambiarían las
 invariantes están en [CLAUDE.md](CLAUDE.md).
+
+## Uso de IA
+
+Usé Claude Code como asistente. La conversación completa está en
+[docs/conversacion-claude.txt](docs/conversacion-claude.txt). Las decisiones de
+diseño y la revisión del código son mías.

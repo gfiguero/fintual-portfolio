@@ -1,0 +1,3218 @@
+ ▐▛███▛█   Claude Code v2.1.334
+▝▜██████▀  Opus 5.5 · Claude Max
+ ▝▝   ▝▝   ~/Proyectos/fintual-portfolio
+
+  ⎿  SessionStart:startup says: View Observations Live @ http://localhost:37777
+
+❯ Estoy postulando a Fintual y su ejercicio permite usar un LLM compartiendo la 
+  conversación. Enunciado: construir una clase Portfolio con una colección de   
+  Stocks; cada Stock tiene un método current_price. El Portfolio tiene una      
+  distribución objetivo (p. ej. 40% META, 60% AAPL). Hay que crear un método    
+  rebalance que diga qué acciones vender y cuáles comprar para volver a esa     
+  distribución. Hay que documentar el razonamiento. Hagámoslo en Ruby con       
+  Minitest y TDD. Yo decido el diseño; antes de escribir código, propón 2 o 3   
+  decisiones que deba tomar (fracciones de acción, distribución que no suma     
+  100%, acciones fuera de la distribución)                                      
+
+● Antes de escribir código, estas son las tres decisiones que cambian el diseño.
+  En cada una pongo las opciones, lo que implica cada una y mi recomendación.
+  Tú eliges.
+
+  ---
+
+  1. ¿Se pueden comprar fracciones de acción?
+
+  Opción: A. Sí, fracciones
+  Qué implica: El rebalanceo es exacto: cantidad = (valor_objetivo −
+    valor_actual) / precio. Es fácil de testear y de explicar. Hay que usar
+    Rational o BigDecimal en vez de Float, porque si no aparecen errores del
+    tipo 0.1 + 0.2 != 0.3 en los tests.
+  ────────────────────────────────────────
+  Opción: B. Solo acciones enteras
+  Qué implica: Es más realista para un bróker tradicional. No siempre se llega
+    exacto al objetivo, así que hay que decidir cómo redondear (truncar, al
+    más cercano, o un algoritmo que minimice la desviación), qué hacer con la
+    caja que sobra y si las ventas financian las compras. El problema se
+    vuelve de optimización.
+
+  Recomiendo A, usando Rational (o BigDecimal en dinero). Mantiene el foco en el
+  modelo y no en el redondeo. Si te sobra tiempo, B se puede agregar después
+  como una estrategia de redondeo enchufable.
+
+  2. ¿Qué pasa si la distribución objetivo no suma 100%?
+
+  ┌────────────────────────────┬────────────────────────────────────────────┐
+  │           Opción           │                Qué implica                 │
+  ├────────────────────────────┼────────────────────────────────────────────┤
+  │ A. Error al construir      │ Falla temprano: nunca existe un Portfolio  │
+  │ (ArgumentError)            │ inválido. Es lo más simple y lo más fácil  │
+  │                            │ de defender.                               │
+  ├────────────────────────────┼────────────────────────────────────────────┤
+  │ B. Normalizar (40/40 →     │ Es más permisivo, pero esconde errores de  │
+  │ 50/50)                     │ tipeo: alguien quiso decir 40/60 y el      │
+  │                            │ sistema decide por él.                     │
+  ├────────────────────────────┼────────────────────────────────────────────┤
+  │ C. El resto queda en       │ Tiene sentido financiero, pero agrega el   │
+  │ efectivo (40/40 → 20%      │ concepto de "cash" al modelo.              │
+  │ caja)                      │                                            │
+  └────────────────────────────┴────────────────────────────────────────────┘
+
+  Recomiendo A. Dentro de A falta decidir el formato de los pesos: si son
+  Rational/decimales que suman exactamente 1, no necesitas tolerancia; si son
+  Float, hay que aceptar un margen tipo 1e-9. También conviene rechazar pesos
+  negativos.
+
+  3. Acciones en el portfolio que no están en la distribución (y al revés)
+
+  3a. Tengo una acción que no está en el objetivo
+
+  ┌────────────────────────┬────────────────────────────────────────────────┐
+  │         Opción         │                  Qué implica                   │
+  ├────────────────────────┼────────────────────────────────────────────────┤
+  │ A. Se interpreta como  │ Es coherente: "la distribución objetivo es la  │
+  │ objetivo 0% y se vende │ verdad".                                       │
+  │  entera                │                                                │
+  ├────────────────────────┼────────────────────────────────────────────────┤
+  │                        │ Se rebalancea solo lo que está en el objetivo. │
+  │ B. Se ignora           │  Los porcentajes pasan a ser "sobre una parte" │
+  │                        │  del portfolio, lo que es ambiguo.             │
+  ├────────────────────────┼────────────────────────────────────────────────┤
+  │ C. Error               │ Es estricto, pero poco útil en la práctica.    │
+  └────────────────────────┴────────────────────────────────────────────────┘
+
+  3b. El objetivo incluye una acción que no tengo
+  Es el caso normal de "comprar algo nuevo" (tener 0 unidades). Para calcular
+  cuánto comprar necesito su precio, así que la distribución objetivo tiene que
+  referenciar objetos Stock, no solo símbolos.
+
+  Recomiendo A para 3a, y que el objetivo use Stock como clave (o un catálogo de
+  símbolo → Stock).
+
+  ---
+
+  Supuestos menores que tomaría por defecto (avísame si quieres otra cosa)
+
+  - rebalance es puro: devuelve las órdenes ({stock, :buy/:sell, cantidad}) y no
+    modifica el portfolio. Es más fácil de testear y separa "calcular" de
+    "ejecutar".
+  - Se rebalancea sobre el valor total actual, sin agregar ni retirar dinero.
+  - Sin comisiones ni umbral mínimo de operación. No se generan órdenes de
+    cantidad 0.
+  - Stock#current_price se inyecta como un fake en los tests (precio fijo), así
+    los tests son deterministas.
+
+  Dime qué eliges en 1, 2 y 3. Con eso armo la lista de tests en orden TDD (rojo
+  → verde → refactor), te la muestro y empezamos por el primero.
+
+✻ Brewed for 22s · done 1:23
+
+❯ 1A 2A 3bA y usar objeto Stock como clave                                      
+
+● Bash(ls -la && ruby -v && ruby -e 'require "minitest"; puts Minitest::VERSION'
+      && git log --oneline | head)
+  ⎿  total 12
+     drwxrwxr-x  3 gfiguero gfiguero 4096 dic  2 01:22 .
+     drwxr-xr-x 37 gfiguero gfiguero 4096 dic  2 01:22 ..
+     … +4 lines (ctrl+o to expand)
+
+● Entendido: los tres criterios quedan fijados (fracciones exactas, error si no
+  suma 1, venta total de lo que sobra) y la distribución usará Stock como clave.
+  Voy a empezar con el primer ciclo de tests en rojo. · summary
+
+● Write(test/portfolio_test.rb)
+  ⎿  Wrote 20 lines to test/portfolio_test.rb
+      1 require "minitest/autorun"
+      2 require "stock"
+      3 require "portfolio"
+      4 
+      5 class PortfolioTest < Minitest::Test
+      6   def setup
+      7     @meta = Stock.new("META", 100)
+      8     @aapl = Stock.new("AAPL", 50)
+      9   end
+     … +11 lines (ctrl+o to expand)
+
+● Bash(ruby -Ilib -Itest test/portfolio_test.rb 2>&1 | tail -5)
+  ⎿  test/portfolio_test.rb:2:in 'Kernel#require': cannot load such file --
+      stock (LoadError)
+     Did you mean?  socket
+             from test/portfolio_test.rb:2:in '<main>'
+
+● Está en rojo, como se esperaba (todavía no existe Stock). Ahora escribo el
+  código mínimo para pasar a verde:
+
+● Write(lib/stock.rb)
+  ⎿  Wrote 15 lines to lib/stock.rb
+       1 # Una acción cotizable. En producción current_price consultaría 
+         una fuente de
+       2 # precios; aquí recibe el precio al construirse para que los tes
+         ts sean
+       3 # deterministas.
+       4 class Stock
+       5   attr_reader :symbol
+       6 
+       7   def initialize(symbol, price)
+       8     @symbol = symbol
+     … +7 lines (ctrl+o to expand)
+
+● Write(lib/portfolio.rb)
+  ⎿  Wrote 10 lines to lib/portfolio.rb
+       1 class Portfolio
+       2   def initialize(holdings:, target_allocation:)
+       3     @holdings = holdings
+       4     @target_allocation = target_allocation
+       5   end
+       6 
+       7   def rebalance
+       8     []
+       9   end
+      10 end
+
+● Bash(ruby -Ilib -Itest test/portfolio_test.rb 2>&1 | tail -3)
+  ⎿  Finished in 0.001110s, 901.1721 runs/s, 1802.3441 assertions/s.
+
+     1 runs, 2 assertions, 0 failures, 0 errors, 0 skips
+
+● Terminé el primer ciclo de TDD: el test 1 (portfolio ya balanceado → sin
+  órdenes) pasa (1 test, 0 fallos).
+
+  Este ciclo dejó tres archivos:
+  - test/portfolio_test.rb: el primer test. Usa 4 META a $100 y 12 AAPL a $50,
+    que ya están en 40/60.
+  - lib/stock.rb: el precio se pasa al crear la acción, así los tests no
+    dependen de una fuente externa.
+  - lib/portfolio.rb: rebalance devuelve [] siempre. Es la implementación mínima
+    a propósito; el test 2 es el que obliga a escribir el cálculo de verdad.
+
+  Los tests se corren con ruby -Ilib -Itest test/portfolio_test.rb. Todavía no
+  hice commit.
+
+  Interpreté tu "3bA" como A en la primera parte del punto 3: lo que tienes y no
+  está en el objetivo se vende entero. Si querías otra cosa, dímelo antes del
+  test 4.
+
+  Antes de seguir, confirma dos cosas:
+  1. ¿Te sirven la API y el orden de los 9 tests que propuse arriba?
+  2. ¿Quieres un commit por cada ciclo rojo → verde → refactor? Así el historial
+     muestra el TDD, lo que sirve para el razonamiento que piden documentar.
+
+✻ Cogitated for 37s · done 1:31
+
+❯ sí a ambas, commit por ciclo y sigue. Los comentarios en el código quedan     
+  baneados y agrega la documentación en un archivo aparte para usarla como      
+  referencia de claude                                                          
+
+● Bash(cat > lib/stock.rb <<'EOF'
+      class Stock…)
+  ⎿  1 runs, 2 assertions, 0 failures, 0 errors, 0 skips
+  ⎿  Updated lib/stock.rb -3
+      1 -# Una acción cotizable. En producción current_price consultaría 
+        -una fuente de                                                   
+      2 -# precios; aquí recibe el precio al construirse para que los tes
+        -ts sean                                                         
+      3 -# deterministas.                                                
+      1  class Stock
+      2    attr_reader :symbol
+      3 
+  ⎿  Updated test/portfolio_test.rb -1
+       9    end
+      10 
+      11    def test_balanced_portfolio_needs_no_orders
+      12 -    # META: 4 * 100 = 400 (40%), AAPL: 12 * 50 = 600 (60%)     
+      12      portfolio = Portfolio.new(
+      13        holdings: { @meta => 4, @aapl => 12 },
+      14        target_allocation: { @meta => Rational(2, 5), @aapl => Ra
+          tional(3, 5) }
+
+● Ahora el CLAUDE.md con las decisiones y convenciones, la memoria de la
+  preferencia, y el commit del ciclo 1:
+
+● Write(CLAUDE.md)
+  ⎿  Wrote 68 lines to CLAUDE.md
+       1 # Fintual Portfolio — referencia del proyecto
+       2 
+       3 Ejercicio de postulación a Fintual: una clase `Portfolio` con un
+         a colección de
+       4 `Stock`s, cada uno con `current_price`, y una distribución objet
+         ivo. El método
+       5 `rebalance` indica qué vender y qué comprar para volver a esa di
+         stribución.
+       6 
+       7 ## Convenciones
+     … +61 lines (ctrl+o to expand)
+
+  Wrote 1 memory (ctrl+o to expand)
+
+● Bash(echo '- [No code comments](no-code-comments.md) — fintual-portfolio: no
+      comments, docs in CLAUDE.md, TDD commit per cycle' >>
+      /home/gfiguero/.claude/projects/-h…)
+  ⎿  529aaa7 Ciclo 1: portfolio balanceado no genera órdenes
+
+● Ciclo 2, rojo: portfolio desbalanceado.
+
+● Update(test/portfolio_test.rb)
+  ⎿  Added 12 lines
+      16 
+      17      assert_empty portfolio.rebalance
+      18    end
+      19 +                                                               
+      20 +  def test_sells_overweight_and_buys_underweight               
+      21 +    portfolio = Portfolio.new(                                 
+      22 +      holdings: { @meta => 6, @aapl => 8 },                    
+      23 +      target_allocation: { @meta => Rational(2, 5), @aapl => Ra
+         +tional(3, 5) }                                                 
+      24 +    )                                                          
+      25 +                                                               
+      26 +    assert_equal [                                             
+      27 +      Order.new(stock: @meta, side: :sell, quantity: 2),       
+      28 +      Order.new(stock: @aapl, side: :buy, quantity: 4)         
+      29 +    ], portfolio.rebalance                                     
+      30 +  end                                                          
+      31  end
+
+● Bash(ruby -Ilib -Itest test/portfolio_test.rb 2>&1 | grep -E 'Error|runs')
+  ⎿  Finished in 0.000540s, 3702.1268 runs/s, 3702.1268 assertions/s.
+       1) Error:
+     NameError: uninitialized constant PortfolioTest::Order
+     2 runs, 2 assertions, 0 failures, 1 errors, 0 skips
+● Rojo. Ahora verde: el cálculo real, recorriendo solo las acciones que se
+  poseen (el mínimo que exige este test).
+
+● Bash(cat > lib/order.rb <<'EOF'
+      Order = Data.define(:stock, :side, :quantity)…)
+  ⎿  2 runs, 3 assertions, 0 failures, 0 errors, 0 skips
+  ⎿  Created lib/order.rb +1
+      1 +Order = Data.define(:stock, :side, :quantity)                   
+  ⎿  Updated lib/portfolio.rb +17 -1
+      1 +require "order"                                                 
+      2 +                                                                
+      3  class Portfolio
+      4    def initialize(holdings:, target_allocation:)
+      5      @holdings = holdings
+     ...
+       7    end
+       8 
+       9    def rebalance
+       8 -    []                                                         
+      10 +    total = total_value                                        
+      11 +    orders = @holdings.filter_map do |stock, quantity|         
+      12 +      target_value = total * @target_allocation[stock]         
+      13 +      delta = (target_value - quantity * stock.current_price) /
+         + stock.current_price                                           
+      14 +      next if delta.zero?                                      
+      15 +                                                               
+      16 +      Order.new(stock: stock, side: delta.negative? ? :sell : :
+         +buy, quantity: delta.abs)                                      
+      17 +    end                                                        
+      18 +    orders.partition { |order| order.side == :sell }.flatten   
+      19    end
+      20 +                                                               
+      21 +  private                                                      
+      22 +                                                               
+      23 +  def total_value                                              
+      24 +    @holdings.sum { |stock, quantity| quantity * stock.current_
+         +price }                                                        
+      25 +  end                                                          
+      26  end
+
+● Verde. Por ahora no hace falta refactorizar. Commit:
+
+● Bash(git add -A && git commit -q -m "Ciclo 2: vende lo sobreponderado y compra
+      lo subponderado…)
+  ⎿  cebd402 Ciclo 2: vende lo sobreponderado y compra lo subponderado
+
+● Ciclo 3, rojo: comprar una acción del objetivo que no se posee.
+
+● Update(test/portfolio_test.rb)
+  ⎿  Added 12 lines
+      28        Order.new(stock: @aapl, side: :buy, quantity: 4)
+      29      ], portfolio.rebalance
+      30    end
+      31 +                                                               
+      32 +  def test_buys_target_stock_not_held                          
+      33 +    portfolio = Portfolio.new(                                 
+      34 +      holdings: { @meta => 10 },                               
+      35 +      target_allocation: { @meta => Rational(2, 5), @aapl => Ra
+         +tional(3, 5) }                                                 
+      36 +    )                                                          
+      37 +                                                               
+      38 +    assert_equal [                                             
+      39 +      Order.new(stock: @meta, side: :sell, quantity: 6),       
+      40 +      Order.new(stock: @aapl, side: :buy, quantity: 12)        
+      41 +    ], portfolio.rebalance                                     
+      42 +  end                                                          
+      43  end
+
+● Bash(ruby -Ilib -Itest test/portfolio_test.rb 2>&1 | grep -E -A6
+      'Failure|Error:' | head -15; ruby -Ilib -Itest test/portfolio_test.rb 2>&1
+      | tail -1)
+  ⎿    1) Failure:
+     PortfolioTest#test_buys_target_stock_not_held [test/portfolio_test.rb:
+     38]:
+     … +9 lines (ctrl+o to expand)
+
+● Falta la compra de AAPL, que es lo que estoy corrigiendo ahora. Después
+  recorro la unión de acciones y el objetivo, extrayendo order_for y value_of
+  para que rebalance sea más legible. · summary
+
+● Bash(cat > lib/portfolio.rb <<'EOF'
+      require "order"…)
+  ⎿  3 runs, 4 assertions, 0 failures, 0 errors, 0 skips
+     dbd6b2a Ciclo 3: compra acciones del objetivo que no se poseen
+  ⎿  Updated lib/portfolio.rb +18 -8
+       8 
+       9    def rebalance
+      10      total = total_value
+      11 -    orders = @holdings.filter_map do |stock, quantity|         
+      12 -      target_value = total * @target_allocation[stock]         
+      13 -      delta = (target_value - quantity * stock.current_price) /
+         - stock.current_price                                           
+      14 -      next if delta.zero?                                      
+      15 -                                                               
+      16 -      Order.new(stock: stock, side: delta.negative? ? :sell : :
+         -buy, quantity: delta.abs)                                      
+      17 -    end                                                        
+      11 +    orders = stocks.filter_map { |stock| order_for(stock, total
+         +) }                                                            
+      12      orders.partition { |order| order.side == :sell }.flatten
+      13    end
+      14 
+      15    private
+      16 
+      17 +  def stocks                                                   
+      18 +    @holdings.keys | @target_allocation.keys                   
+      19 +  end                                                          
+      20 +                                                               
+      21 +  def order_for(stock, total)                                  
+      22 +    target_value = total * @target_allocation[stock]           
+      23 +    delta = (target_value - value_of(stock)) / stock.current_pr
+         +ice                                                            
+      24 +    return if delta.zero?                                      
+      25 +                                                               
+      26 +    Order.new(stock: stock, side: delta.negative? ? :sell : :bu
+         +y, quantity: delta.abs)                                        
+      27 +  end                                                          
+      28 +                                                               
+      29 +  def value_of(stock)                                          
+      30 +    @holdings.fetch(stock, 0) * stock.current_price            
+      31 +  end                                                          
+      32 +                                                               
+      33    def total_value
+      24 -    @holdings.sum { |stock, quantity| quantity * stock.current_
+         -price }                                                        
+      34 +    @holdings.keys.sum { |stock| value_of(stock) }             
+      35    end
+      36  end
+
+● Ciclo 4, rojo: vender entera una acción que no está en el objetivo.
+
+● Update(test/portfolio_test.rb)
+  ⎿  Added 14 lines
+      40        Order.new(stock: @aapl, side: :buy, quantity: 12)
+      41      ], portfolio.rebalance
+      42    end
+      43 +                                                               
+      44 +  def test_sells_entire_position_outside_target                
+      45 +    tsla = Stock.new("TSLA", 200)                              
+      46 +    portfolio = Portfolio.new(                                 
+      47 +      holdings: { @meta => 4, @aapl => 12, tsla => 5 },        
+      48 +      target_allocation: { @meta => Rational(2, 5), @aapl => Ra
+         +tional(3, 5) }                                                 
+      49 +    )                                                          
+      50 +                                                               
+      51 +    assert_equal [                                             
+      52 +      Order.new(stock: tsla, side: :sell, quantity: 5),        
+      53 +      Order.new(stock: @meta, side: :buy, quantity: 4),        
+      54 +      Order.new(stock: @aapl, side: :buy, quantity: 12)        
+      55 +    ], portfolio.rebalance                                     
+      56 +  end                                                          
+      57  end
+
+● Bash(ruby -Ilib -Itest test/portfolio_test.rb 2>&1 | grep -E -A3
+      'Failure:|Error:' | head -8; ruby -Ilib -Itest test/portfolio_test.rb 2>&1
+      | tail -1)
+  ⎿    1) Error:
+     PortfolioTest#test_sells_entire_position_outside_target:
+     TypeError: nil can't be coerced into Integer
+     … +4 lines (ctrl+o to expand)
+
+● Rojo: la acción sin peso objetivo da nil. Verde: su peso implícito es 0.
+
+● Bash(sed -i 's/total \* @target_allocation\[stock\]/total *
+      @target_allocation.fetch(stock, 0)/' lib/portfolio.rb && grep -n
+      'fetch(stock, 0)' lib/portfolio.rb && ru…)
+  ⎿  22:    target_value = total * @target_allocation.fetch(stock, 0)
+     30:    @holdings.fetch(stock, 0) * stock.current_price
+     4 runs, 5 assertions, 0 failures, 0 errors, 0 skips
+     e343dcc Ciclo 4: vende entera una acción fuera del objetivo
+  ⎿  Updated lib/portfolio.rb +1 -1
+      19    end
+      20 
+      21    def order_for(stock, total)
+      22 -    target_value = total * @target_allocation[stock]           
+      22 +    target_value = total * @target_allocation.fetch(stock, 0)  
+      23      delta = (target_value - value_of(stock)) / stock.current_pr
+          ice
+      24      return if delta.zero?
+      25 
+
+● Ciclo 5 queda en rojo porque uso un peso entero (1) para que el test pueda
+  fallar de verdad, y con pesos enteros Ruby hace división entera y trunca la
+  diferencia a 0. · summary
+
+● Update(test/portfolio_test.rb)
+  ⎿  Added 12 lines
+      54        Order.new(stock: @aapl, side: :buy, quantity: 12)
+      55      ], portfolio.rebalance
+      56    end
+      57 +                                                               
+      58 +  def test_computes_exact_fractional_quantities                
+      59 +    portfolio = Portfolio.new(                                 
+      60 +      holdings: { @meta => 1, @aapl => 1 },                    
+      61 +      target_allocation: { @meta => 1 }                        
+      62 +    )                                                          
+      63 +                                                               
+      64 +    assert_equal [                                             
+      65 +      Order.new(stock: @aapl, side: :sell, quantity: 1),       
+      66 +      Order.new(stock: @meta, side: :buy, quantity: Rational(1,
+         + 2))                                                           
+      67 +    ], portfolio.rebalance                                     
+      68 +  end                                                          
+      69  end
+
+● Bash(ruby -Ilib -Itest test/portfolio_test.rb 2>&1 | grep -E -A6 'Failure:' |
+      head -8; ruby -Ilib -Itest test/portfolio_test.rb 2>&1 | tail -1)
+  ⎿    1) Failure:
+     PortfolioTest#test_computes_exact_fractional_quantities [test/portfoli
+     o_test.rb:64]:
+     … +9 lines (ctrl+o to expand)
+
+● Rojo, y el test encontró un bug real: la compra de 1/2 META desapareció porque
+  la división entera la truncó a 0. Verde: la división pasa a ser racional.
+
+● Bash(sed -i 's|delta = (target_value - value_of(stock)) /
+      stock.current_price|delta = Rational(target_value - value_of(stock),
+      stock.current_price)|' lib/portfolio.r…)
+  ⎿  23:    delta = Rational(target_value - value_of(stock), stock.current_
+     price)
+     5 runs, 6 assertions, 0 failures, 0 errors, 0 skips
+     c211bd5 Ciclo 5: cantidades fraccionarias exactas
+  ⎿  Updated lib/portfolio.rb +1 -1
+      20 
+      21    def order_for(stock, total)
+      22      target_value = total * @target_allocation.fetch(stock, 0)
+      23 -    delta = (target_value - value_of(stock)) / stock.current_pr
+         -ice                                                            
+      23 +    delta = Rational(target_value - value_of(stock), stock.curr
+         +ent_price)                                                     
+      24      return if delta.zero?
+      25 
+      26      Order.new(stock: stock, side: delta.negative? ? :sell : :bu
+          y, quantity: delta.abs)
+
+● Ciclo 6 es el test de propiedad: aplico órdenes a un portfolio desordenado y
+  compruebo que queda en la distribución objetivo y que las ventas financian las
+  compras. · summary
+
+● Update(test/portfolio_test.rb)
+  ⎿  Added 28 lines
+      66        Order.new(stock: @meta, side: :buy, quantity: Rational(1,
+           2))
+      67      ], portfolio.rebalance
+      68    end
+      69 +                                                               
+      70 +  def test_applying_orders_reaches_target_and_is_self_financed 
+      71 +    tsla = Stock.new("TSLA", 237)                              
+      72 +    nvda = Stock.new("NVDA", 131)                              
+      73 +    holdings = { @meta => 7, @aapl => 3, tsla => 11 }          
+      74 +    target = { @meta => Rational(1, 3), @aapl => Rational(1, 6)
+         +, nvda => Rational(1, 2) }                                     
+      75 +    orders = Portfolio.new(holdings: holdings, target_allocatio
+         +n: target).rebalance                                           
+      76 +                                                               
+      77 +    after = apply(orders, holdings)                            
+      78 +    total = after.sum { |stock, quantity| quantity * stock.curr
+         +ent_price }                                                    
+      79 +    sold, bought = orders.partition { |order| order.side == :se
+         +ll }.map do |side|                                             
+      80 +      side.sum { |order| order.quantity * order.stock.current_p
+         +rice }                                                         
+      81 +    end                                                        
+      82 +                                                               
+      83 +    after.each do |stock, quantity|                            
+      84 +      assert_equal target.fetch(stock, 0), quantity * stock.cur
+         +rent_price / total                                             
+      85 +    end                                                        
+      86 +    assert_equal sold, bought                                  
+      87 +  end                                                          
+      88 +                                                               
+      89 +  private                                                      
+      90 +                                                               
+      91 +  def apply(orders, holdings)                                  
+      92 +    orders.each_with_object(holdings.dup) do |order, result|   
+      93 +      signed = order.side == :sell ? -order.quantity : order.qu
+         +antity                                                         
+      94 +      result[order.stock] = result.fetch(order.stock, 0) + sign
+         +ed                                                             
+      95 +    end                                                        
+      96 +  end                                                          
+      97  end
+
+● Bash(ruby -Ilib -Itest test/portfolio_test.rb 2>&1 | grep -E -A6
+      'Failure:|Error:' | head -8; ruby -Ilib -Itest test/portfolio_test.rb 2>&1
+      | tail -1)
+  ⎿  6 runs, 11 assertions, 0 failures, 0 errors, 0 skips
+
+● La prueba pasó en verde sin cambios de código, como era de esperar. Para
+  confirmar que puede fallar, aplico temporalmente una mutación y luego la
+  revierto. · summary
+
+● Bash(sed -i 's/@holdings.keys.sum { |stock| value_of(stock)
+      }/@target_allocation.keys.sum { |stock| value_of(stock) }/'
+      lib/portfolio.rb && ruby -Ilib -Itest test/po…)
+  ⎿  6 runs, 11 assertions, 3 failures, 0 errors, 0 skips
+     Actualizada 1 ruta desde el índice
+     6 runs, 11 assertions, 0 failures, 0 errors, 0 skips
+
+● Bash(git add -A && git commit -q -m "Ciclo 6: test de propiedad sobre el
+      resultado del rebalanceo…)
+  ⎿  0fdb444 Ciclo 6: test de propiedad sobre el resultado del rebalanceo
+● Ciclos 7 y 8, validaciones. Primero el rojo del 7: una distribución que no
+  suma 1.
+
+● Update(test/portfolio_test.rb)
+  ⎿  Added 9 lines
+       86      assert_equal sold, bought
+       87    end
+       88 
+       89 +  def test_rejects_target_allocation_not_summing_one          
+       90 +    assert_raises(ArgumentError) do                           
+       91 +      Portfolio.new(                                          
+       92 +        holdings: { @meta => 1 },                             
+       93 +        target_allocation: { @meta => Rational(2, 5), @aapl =>
+          + Rational(2, 5) }                                             
+       94 +      )                                                       
+       95 +    end                                                       
+       96 +  end                                                         
+       97 +                                                              
+       98    private
+       99 
+      100    def apply(orders, holdings)
+
+● Bash(ruby -Ilib -Itest test/portfolio_test.rb 2>&1 | grep -E -A2 'Failure:' |
+      head -4; ruby -Ilib -Itest test/portfolio_test.rb 2>&1 | tail -1)
+  ⎿    1) Failure:
+     PortfolioTest#test_rejects_target_allocation_not_summing_one [test/por
+     tfolio_test.rb:90]:
+     … +2 lines (ctrl+o to expand)
+
+  Read 1 file (ctrl+o to expand)
+
+● Update(lib/portfolio.rb)
+  ⎿  Added 2 lines
+      2 
+      3  class Portfolio
+      4    def initialize(holdings:, target_allocation:)
+      5 +    raise ArgumentError, "target allocation must sum to 1" unles
+        +s target_allocation.values.sum == 1                             
+      6 +                                                                
+      7      @holdings = holdings
+      8      @target_allocation = target_allocation
+      9    end
+
+● Bash(ruby -Ilib -Itest test/portfolio_test.rb 2>&1 | tail -1 && git add -A &&
+      git commit -q -m "Ciclo 7: rechaza distribuciones que no suman 1…)
+  ⎿  7 runs, 12 assertions, 0 failures, 0 errors, 0 skips
+     7327046 Ciclo 7: rechaza distribuciones que no suman 1
+
+● Ciclo 8, rojo: un peso negativo, con pesos que igual suman 1 para aislar el
+  caso.
+
+● Update(test/portfolio_test.rb)
+  ⎿  Added 9 lines
+       95      end
+       96    end
+       97 
+       98 +  def test_rejects_negative_target_weights                    
+       99 +    assert_raises(ArgumentError) do                           
+      100 +      Portfolio.new(                                          
+      101 +        holdings: { @meta => 1 },                             
+      102 +        target_allocation: { @meta => Rational(3, 2), @aapl =>
+          + Rational(-1, 2) }                                            
+      103 +      )                                                       
+      104 +    end                                                       
+      105 +  end                                                         
+      106 +                                                              
+      107    private
+      108 
+      109    def apply(orders, holdings)
+
+● Bash(ruby -Ilib -Itest test/portfolio_test.rb 2>&1 | grep -E -A2 'Failure:' |
+      head -4; ruby -Ilib -Itest test/portfolio_test.rb 2>&1 | tail -1)
+  ⎿    1) Failure:
+     PortfolioTest#test_rejects_negative_target_weights [test/portfolio_tes
+     t.rb:99]:
+     … +2 lines (ctrl+o to expand)
+
+● Rojo. Verde, y de paso refactorizo: las dos validaciones pasan a un método
+  validate!.
+
+● Update(lib/portfolio.rb)
+  ⎿  Added 1 line, removed 2 lines
+      2 
+      3  class Portfolio
+      4    def initialize(holdings:, target_allocation:)
+      5 -    raise ArgumentError, "target allocation must sum to 1" unles
+        -s target_allocation.values.sum == 1                             
+      6 -                                                                
+      5 +    validate!(target_allocation)                                
+      6      @holdings = holdings
+      7      @target_allocation = target_allocation
+      8    end
+
+● Update(lib/portfolio.rb)
+  ⎿  Added 6 lines
+      15 
+      16    private
+      17 
+      18 +  def validate!(target_allocation)                             
+      19 +    weights = target_allocation.values                         
+      20 +    raise ArgumentError, "target weights must not be negative" 
+         +if weights.any?(&:negative?)                                   
+      21 +    raise ArgumentError, "target allocation must sum to 1" unle
+         +ss weights.sum == 1                                            
+      22 +  end                                                          
+      23 +                                                               
+      24    def stocks
+      25      @holdings.keys | @target_allocation.keys
+      26    end
+
+● Bash(ruby -Ilib -Itest test/portfolio_test.rb 2>&1 | tail -1 && git add -A &&
+      git commit -q -m "Ciclo 8: rechaza pesos objetivo negativos…)
+  ⎿  8 runs, 13 assertions, 0 failures, 0 errors, 0 skips
+     f320149 Ciclo 8: rechaza pesos objetivo negativos
+
+● Ciclo 9: rebalance no muta el portfolio. Lo verifico comprobando que la
+  posición no cambia y que llamarlo dos veces da el mismo resultado.
+
+● Update(test/portfolio_test.rb)
+  ⎿  Added 13 lines
+      104      end
+      105    end
+      106 
+      107 +  def test_rebalance_does_not_mutate_portfolio                
+      108 +    holdings = { @meta => 6, @aapl => 8 }                     
+      109 +    portfolio = Portfolio.new(                                
+      110 +      holdings: holdings,                                     
+      111 +      target_allocation: { @meta => Rational(2, 5), @aapl => R
+          +ational(3, 5) }                                               
+      112 +    )                                                         
+      113 +                                                              
+      114 +    first = portfolio.rebalance                               
+      115 +                                                              
+      116 +    assert_equal({ @meta => 6, @aapl => 8 }, holdings)        
+      117 +    assert_equal first, portfolio.rebalance                   
+      118 +  end                                                         
+      119 +                                                              
+      120    private
+      121 
+      122    def apply(orders, holdings)
+
+● Bash(ruby -Ilib -Itest test/portfolio_test.rb 2>&1 | tail -1; cp
+      lib/portfolio.rb /tmp/claude-1000/-home-gfiguero-Proyectos-fintual-portfol
+      io/1f5a6a02-847c-4645-814f…)
+  ⎿  9 runs, 15 assertions, 0 failures, 0 errors, 0 skips
+     9 runs, 9 assertions, 1 failures, 1 errors, 0 skips
+     Actualizada 1 ruta desde el índice
+     9 runs, 15 assertions, 0 failures, 0 errors, 0 skips
+
+● La mutación hizo fallar el test y, al revertirla, la suite volvió a verde.
+  Hago el commit del ciclo 9 y actualizo CLAUDE.md con la bitácora de TDD y los
+  límites conocidos:
+
+● Bash(git add -A && git commit -q -m "Ciclo 9: rebalance no muta el portfolio…)
+  ⎿  9 runs, 15 assertions, 0 failures, 0 errors, 0 skips
+     529aaa7 Ciclo 1: portfolio balanceado no genera órdenes
+     cebd402 Ciclo 2: vende lo sobreponderado y compra lo subponderado
+     … +51 lines (ctrl+o to expand)
+  ⎿  Updated CLAUDE.md +31
+      66    liberan la caja que financia las compras.
+      67  - `Stock#current_price` recibe el precio al construirse para qu
+          e los tests sean
+      68    deterministas; en producción consultaría una fuente de precio
+          s.
+      69 +                                                               
+      70 +## Bitácora TDD                                                
+      71 +                                                               
+      72 +Cada ciclo es un commit (`git log --reverse`).                 
+      73 +                                                               
+      74 +1. Portfolio balanceado → sin órdenes. Implementación falsa (`[
+         +]`).                                                           
+      75 +2. Desbalanceado → vende y compra. Aparece el cálculo real y `O
+         +rder`.                                                         
+      76 +3. Acción objetivo no poseída → se compra. Se recorre la unión 
+         +de acciones.                                                   
+      77 +4. Acción fuera del objetivo → se vende entera. Peso implícito 
+         +0.                                                             
+      78 +5. Fracciones exactas. **Encontró un bug real**: con pesos ente
+         +ros                                                            
+      79 +   (`{ meta => 1 }`) Ruby hacía división entera y truncaba 1/2 
+         +acción a 0.                                                    
+      80 +   Se corrigió usando `Rational(numerador, precio)`.           
+      81 +6. Propiedad: aplicar las órdenes deja la distribución exacta y
+         + lo vendido                                                    
+      82 +   financia lo comprado. Pasó sin cambios; se validó con una mu
+         +tación.                                                        
+      83 +7. Distribución que no suma 1 → `ArgumentError`.               
+      84 +8. Peso negativo → `ArgumentError`.                            
+      85 +9. `rebalance` no muta. Pasó sin cambios; se validó con una mut
+         +ación.                                                         
+      86 +                                                               
+      87 +Los tests que pasan sin cambios en el código (6 y 9) verifican 
+         +invariantes del                                                
+      88 +comportamiento ya construido; para no confiar en un test que nu
+         +nca falló, se                                                  
+      89 +introdujo temporalmente un error en el código y se confirmó que
+         + el test lo                                                    
+      90 +detecta.                                                       
+      91 +                                                               
+      92 +## Límites conocidos                                           
+      93 +                                                               
+      94 +- Pesos `Float` como `0.1 + 0.2 + 0.7` no suman exactamente 1 y
+         + se rechazan;                                                  
+      95 +  se deben usar `Rational`.                                    
+      96 +- Un precio 0 produce `ZeroDivisionError`; no se valida.       
+      97 +- No se validan cantidades negativas en `holdings`.            
+      98 +- `Portfolio` guarda la referencia al hash recibido: si quien l
+         +o llama lo                                                     
+      99 +  modifica después, el portfolio ve el cambio.                 
+
+● Bash(ruby -e 'p [0.1, 0.2, 0.7].sum, [0.1,0.2,0.7].sum == 1, 0.1+0.2+0.7')
+  ⎿  1.0
+     true
+     1.0
+
+● Bash(ruby -e 'c=[]; (1..99).each{|a|(1..99-a).each{|b|
+      w=[a/100.0,b/100.0,(100-a-b)/100.0]; c<<w if w.sum!=1}}; p c.size,
+      c.first')
+  ⎿  42
+     [
+       0.01,
+     … +3 lines (ctrl+o to expand)
+
+● Bash(sed -i 's/^- Pesos `Float` como `0.1 + 0.2 + 0.7` no suman exactamente 1
+      y se rechazan;/- Algunos pesos `Float` no suman exactamente 1 (`[0.01,
+      0.29, 0.7].sum !…)
+  ⎿  94:- Algunos pesos `Float` no suman exactamente 1 (`[0.01, 0.29, 0.7].
+     sum != 1`) y se rechazan;
+     0.9999999999999999
+     0
+  ⎿  Updated CLAUDE.md +1 -1
+      91 
+      92  ## Límites conocidos
+      93 
+      94 -- Pesos `Float` como `0.1 + 0.2 + 0.7` no suman exactamente 1 y
+         - se rechazan;                                                  
+      94 +- Algunos pesos `Float` no suman exactamente 1 (`[0.01, 0.29, 0
+         +.7].sum != 1`) y se rechazan;                                  
+      95    se deben usar `Rational`.
+      96  - Un precio 0 produce `ZeroDivisionError`; no se valida.
+      97  - No se validan cantidades negativas en `holdings`.
+
+● Están los 9 ciclos completos: 9 tests, todos en verde, y un commit por ciclo,
+  más dos commits de documentación. Los tests se corren con ruby -Ilib -Itest 
+  test/portfolio_test.rb.
+
+  Lo más útil para tu postulación:
+
+  - El ciclo 5 encontró un bug real. Con un peso entero ({ meta => 1 }, el
+    100%), Ruby hacía división entera y redondeaba la compra de media acción
+    a 0. Lo arreglé dividiendo siempre como fracción exacta (Rational).
+  - Los ciclos 6 y 9 pasaron sin tocar el código. Son tests que verifican cosas
+    que ya se cumplían. Para comprobar que pueden fallar, metí un error a
+    propósito en el código: el test lo detectó, y después lo quité.
+  - El código final es corto: lib/portfolio.rb (unas 40 líneas), lib/stock.rb y
+    lib/order.rb.
+  - No quedan comentarios en lib/ ni en test/.
+
+  Toda la documentación está en CLAUDE.md:
+  - las decisiones de diseño (1A, 2A, 3a-A, Stock como clave) con su
+    razonamiento;
+  - una bitácora de los 9 ciclos;
+  - los límites conocidos.
+
+  Al revisar esos límites corregí un ejemplo que había escrito mal: decía que
+  0.1 + 0.2 + 0.7 no suma 1, pero en Ruby Array#sum sí da 1. Lo cambié por uno
+  que sí falla: [0.01, 0.29, 0.7].sum da 0.9999999999999999.
+
+  También guardé en mi memoria persistente lo de no poner comentarios y hacer un
+  commit por ciclo, para que se respete en sesiones futuras de este proyecto.
+
+  Pendiente por decidir: cuatro límites que dejé documentados pero sin resolver:
+  - un precio 0 hace fallar el cálculo (división por cero);
+  - no se rechazan cantidades negativas en las posiciones;
+  - se rechazan pesos Float que no suman exactamente 1, sin margen de
+    tolerancia;
+  - el portfolio guarda una referencia al hash que recibe, así que si quien lo
+    llama lo modifica después, el portfolio ve el cambio.
+
+  Si quieres cubrir alguno, son ciclos TDD adicionales.
+
+✻ Cogitated for 2m 58s · done 1:37
+
+※ recap: Construimos el Portfolio con rebalance para tu postulación a Fintual: los 9 ciclos TDD están listos, con commits y el razonamiento en CLAUDE.md. Falta que decidas si cubrimos con ciclos extra los límites pendientes, como precio cero o cantidades negativas. (turn off recaps in /config)
+❯ Quiero agregar al ejercicio una capa de verificación tipo "evals", adaptada a 
+  que el rebalanceo es determinista. No son evals de LLM: son escenarios        
+  definidos como datos más invariantes verificadas en ellos y en portafolios    
+  aleatorios. Adáptalo al código que ya tenemos y no cambies el diseño sin      
+  preguntarme.                                                                  
+                                                                                
+  1. Escenarios como datos: un archivo (YAML o Ruby) con 8 a 10 casos           
+  nombrados. Cada caso tiene posiciones, precios, distribución objetivo y       
+  resultado esperado. Debe incluir:                                             
+     - un portafolio ya balanceado, que no genera órdenes;                      
+     - una acción que subió mucho;                                              
+     - una acción en cartera que no está en la distribución objetivo;           
+     - una acción de la distribución que aún no tengo;                          
+     - un portafolio vacío o con valor cero;                                    
+     - una distribución que no suma 100%, con el comportamiento que hayamos     
+  decidido;                                                                     
+     - precios con decimales.                                                   
+  2. Invariantes, verificadas en cada escenario:                                
+     - El valor total del portafolio se conserva después de rebalancear, con    
+  una tolerancia explícita y explicada.                                         
+     - Los pesos finales quedan dentro de la tolerancia de la distribución      
+  objetivo.                                                                     
+     - Nunca se vende más de lo que se tiene.                                   
+     - Lo que se vende es igual a lo que se compra (sin plata que aparezca o    
+  desaparezca).                                                                 
+     - Rebalancear dos veces seguidas no genera órdenes en la segunda           
+  (idempotencia).                                                               
+  3. Portafolios aleatorios: un test que genere unos 500 portafolios con        
+  semilla fija (reproducible) y verifique las mismas invariantes. Usa solo Ruby 
+  y Minitest, sin gemas nuevas, salvo que me propongas una y la apruebe.        
+  4. Reporte: un script bin/verify que corra todo e imprima una tabla con       
+  escenario, órdenes generadas, invariantes OK/fallo y error máximo de peso.    
+  5. README: una sección corta que explique por qué esto es el equivalente      
+  determinista de una eval y qué decisiones de tolerancia tomamos.              
+                                                                                
+  Trabaja con TDD: primero las invariantes fallando, después el código. Si      
+  alguna invariante encuentra un bug en mi implementación, muéstramelo antes de 
+  corregirlo. Recuerda que el ejercicio debería tomar alrededor de 1 hora:      
+  mantenlo simple.                                                              
+
+● Bash(ruby -e 'require "rake"; puts Rake::VERSION' && cat
+      test/portfolio_test.rb | head -5 && ls)
+  ⎿  13.4.2
+     require "minitest/autorun"
+     require "stock"
+     … +6 lines (ctrl+o to expand)
+
+● Fijé tres decisiones de verificación sin tocar el diseño de Portfolio:
+  tolerancia cero, escenarios en Ruby y Rake para la suite. Ahora escribo en
+  rojo los tests del verificador de invariantes con órdenes deliberadamente
+  malas. · summary
+
+● Bash(cat > Rakefile <<'EOF'
+      require "rake/testtask"…)
+  ⎿  /home/gfiguero/Proyectos/fintual-portfolio/test/invariants_test.rb:3:i
+     n 'Kernel#require': cannot load such file -- invariants (LoadError)
+  ⎿  Created Rakefile +8
+      1 +require "rake/testtask"                                         
+      2 +                                                                
+      3 +Rake::TestTask.new do |t|                                       
+      4 +  t.libs = %w[lib evals test]                                   
+      5 +  t.pattern = "test/*_test.rb"                                  
+      6 +end                                                             
+      7 +                                                                
+      8 +task default: :test                                             
+  ⎿  Created test/invariants_test.rb +52
+       1 +require "minitest/autorun"                                     
+       2 +require "stock"                                                
+       3 +require "invariants"                                           
+       4 +                                                               
+       5 +class InvariantsTest < Minitest::Test                          
+       6 +  def setup                                                    
+       7 +    @meta = Stock.new("META", 100)                             
+       8 +    @aapl = Stock.new("AAPL", 50)                              
+       9 +    @holdings = { @meta => 6, @aapl => 8 }                     
+      10 +    @target = { @meta => 2/5r, @aapl => 3/5r }                 
+      11 +  end                                                          
+      12 +                                                               
+      13 +  def test_correct_rebalance_satisfies_all_invariants          
+      14 +    report = check(sell(@meta, 2), buy(@aapl, 4))              
+      15 +                                                               
+      16 +    assert report.ok?, report.results.inspect                  
+      17 +    assert_equal 0, report.max_weight_error                    
+      18 +  end                                                          
+      19 +                                                               
+      20 +  def test_detects_value_not_preserved                         
+      21 +    refute check(sell(@meta, 2), buy(@aapl, 5)).results[:value_
+         +preserved]                                                     
+      22 +  end                                                          
+      23 +                                                               
+      24 +  def test_detects_weights_off_target                          
+      25 +    report = check(sell(@meta, 1), buy(@aapl, 2))              
+      26 +                                                               
+      27 +    refute report.results[:weights_match]                      
+      28 +    assert_equal 1/10r, report.max_weight_error                
+      29 +  end                                                          
+      30 +                                                               
+      31 +  def test_detects_selling_more_than_held                      
+      32 +    refute check(sell(@meta, 7), buy(@aapl, 14)).results[:no_ov
+         +ersell]                                                        
+      33 +  end                                                          
+      34 +                                                               
+      35 +  def test_detects_money_appearing_or_disappearing             
+      36 +    refute check(sell(@meta, 2), buy(@aapl, 5)).results[:self_f
+         +inanced]                                                       
+      37 +  end                                                          
+      38 +                                                               
+      39 +  def test_detects_non_idempotent_rebalance                    
+      40 +    refute check(sell(@meta, 1), buy(@aapl, 2)).results[:idempo
+         +tent]                                                          
+     … +12 lines (ctrl+o to expand)
+
+● Rojo. Verde: implemento el verificador.
+
+● Bash(mkdir -p evals && cat > evals/invariants.rb <<'EOF'
+      require "portfolio"…)
+  ⎿  Finished in 0.001155s, 12984.4164 runs/s, 19909.4385 assertions/s.
+     15 runs, 23 assertions, 0 failures, 0 errors, 0 skips
+  ⎿  Created evals/invariants.rb +56
+       1 +require "portfolio"                                            
+       2 +                                                               
+       3 +module Invariants                                              
+       4 +  TOLERANCE = 0                                                
+       5 +                                                               
+       6 +  Report = Data.define(:results, :max_weight_error) do         
+       7 +    def ok? = results.values.all?                              
+       8 +  end                                                          
+       9 +                                                               
+      10 +  module_function                                              
+      11 +                                                               
+      12 +  def check(holdings, target_allocation, orders)               
+      13 +    after = apply(orders, holdings)                            
+      14 +    max_weight_error = weight_errors(after, target_allocation).
+         +max || 0                                                       
+      15 +                                                               
+      16 +    Report.new(                                                
+      17 +      results: {                                               
+      18 +        value_preserved: within_tolerance?(value(after) - value
+         +(holdings)),                                                   
+      19 +        weights_match: within_tolerance?(max_weight_error),    
+      20 +        no_oversell: orders.none? { |o| o.side == :sell && o.qu
+         +antity > holdings.fetch(o.stock, 0) },                         
+      21 +        self_financed: within_tolerance?(traded(orders, :sell) 
+         +- traded(orders, :buy)),                                       
+      22 +        idempotent: Portfolio.new(holdings: after, target_alloc
+         +ation: target_allocation).rebalance.empty?                     
+      23 +      },                                                       
+      24 +      max_weight_error: max_weight_error                       
+      25 +    )                                                          
+      26 +  end                                                          
+      27 +                                                               
+      28 +  def apply(orders, holdings)                                  
+      29 +    orders.each_with_object(holdings.dup) do |order, result|   
+      30 +      signed = order.side == :sell ? -order.quantity : order.qu
+         +antity                                                         
+      31 +      result[order.stock] = result.fetch(order.stock, 0) + sign
+         +ed                                                             
+      32 +    end                                                        
+      33 +  end                                                          
+      34 +                                                               
+      35 +  def weight_errors(holdings, target_allocation)               
+      36 +    total = value(holdings)                                    
+      37 +    return [] if total.zero?                                   
+      38 +                                                               
+      39 +    (holdings.keys | target_allocation.keys).map do |stock|    
+      40 +      weight = Rational(holdings.fetch(stock, 0) * stock.curren
+         +t_price, total)                                                
+     … +16 lines (ctrl+o to expand)
+
+● Verde: 15 tests, los 9 anteriores más los 6 nuevos. Commit:
+
+● Bash(git add -A && git commit -q -m "Ciclo 10: verificador de invariantes del
+      rebalanceo…)
+  ⎿  [(1337/2263), (1337/4115)]
+     [(9/5), (72/5)]
+
+● Ciclo 11 va en rojo, con los escenarios ya expresados como datos y el test que
+  los recorre. Las cantidades decimales esperadas las calculé a mano, sin usar
+  Portfolio, y el runner Evaluation aún no existe. · summary
+
+● Bash(cat > evals/scenarios.rb <<'EOF'
+      SCENARIOS = […)
+  ⎿  /home/gfiguero/Proyectos/fintual-portfolio/test/scenarios_test.rb:2:in
+      'Kernel#require': cannot load such file -- evaluation (LoadError)
+  ⎿  Created evals/scenarios.rb +72
+       1 +SCENARIOS = [                                                  
+       2 +  {                                                            
+       3 +    name: "ya balanceado",                                     
+       4 +    prices: { "META" => 100, "AAPL" => 50 },                   
+       5 +    holdings: { "META" => 4, "AAPL" => 12 },                   
+       6 +    target: { "META" => 2/5r, "AAPL" => 3/5r },                
+       7 +    expected: []                                               
+       8 +  },                                                           
+       9 +  {                                                            
+      10 +    name: "desbalanceado simple",                              
+      11 +    prices: { "META" => 100, "AAPL" => 50 },                   
+      12 +    holdings: { "META" => 6, "AAPL" => 8 },                    
+      13 +    target: { "META" => 2/5r, "AAPL" => 3/5r },                
+      14 +    expected: [[:sell, "META", 2], [:buy, "AAPL", 4]]          
+      15 +  },                                                           
+      16 +  {                                                            
+      17 +    name: "META subió 4x",                                     
+      18 +    prices: { "META" => 400, "AAPL" => 50 },                   
+      19 +    holdings: { "META" => 4, "AAPL" => 12 },                   
+      20 +    target: { "META" => 2/5r, "AAPL" => 3/5r },                
+      21 +    expected: [[:sell, "META", 9/5r], [:buy, "AAPL", 72/5r]]   
+      22 +  },                                                           
+      23 +  {                                                            
+      24 +    name: "acción fuera del objetivo",                         
+      25 +    prices: { "META" => 100, "AAPL" => 50, "TSLA" => 200 },    
+      26 +    holdings: { "META" => 4, "AAPL" => 12, "TSLA" => 5 },      
+      27 +    target: { "META" => 2/5r, "AAPL" => 3/5r },                
+      28 +    expected: [[:sell, "TSLA", 5], [:buy, "META", 4], [:buy, "A
+         +APL", 12]]                                                     
+      29 +  },                                                           
+      30 +  {                                                            
+      31 +    name: "peso objetivo cero explícito",                      
+      32 +    prices: { "META" => 100, "AAPL" => 50 },                   
+      33 +    holdings: { "META" => 3, "AAPL" => 2 },                    
+      34 +    target: { "META" => 0, "AAPL" => 1 },                      
+      35 +    expected: [[:sell, "META", 3], [:buy, "AAPL", 6]]          
+      36 +  },                                                           
+      37 +  {                                                            
+      38 +    name: "acción del objetivo no poseída",                    
+      39 +    prices: { "META" => 100, "AAPL" => 50 },                   
+      40 +    holdings: { "META" => 10 },                                
+     … +32 lines (ctrl+o to expand)
+  ⎿  Created test/scenarios_test.rb +15
+       1 +require "minitest/autorun"                                     
+       2 +require "evaluation"                                           
+       3 +require "scenarios"                                            
+       4 +                                                               
+       5 +class ScenariosTest < Minitest::Test                           
+       6 +  SCENARIOS.each do |scenario|                                 
+       7 +    define_method("test_#{scenario[:name]}") do                
+       8 +      result = Evaluation.run(scenario)                        
+       9 +                                                               
+      10 +      assert Evaluation.matches_expected?(scenario, result),   
+      11 +             "esperado #{scenario[:expected].inspect}, obtenido
+         + #{result.error || Evaluation.summary(result.orders).inspect}" 
+      12 +      assert result.report.ok?, result.report.results.inspect i
+         +f result.report                                                
+      13 +    end                                                        
+      14 +  end                                                          
+      15 +end                                                            
+
+● Bash(cat > evals/evaluation.rb <<'EOF'
+      require "stock"…)
+  ⎿  Finished in 0.001580s, 15825.1485 runs/s, 26586.2495 assertions/s.
+     25 runs, 42 assertions, 0 failures, 0 errors, 0 skips
+  ⎿  Created evals/evaluation.rb +33
+       1 +require "stock"                                                
+       2 +require "portfolio"                                            
+       3 +require "invariants"                                           
+       4 +                                                               
+       5 +module Evaluation                                              
+       6 +  Result = Data.define(:name, :orders, :report, :error)        
+       7 +                                                               
+       8 +  module_function                                              
+       9 +                                                               
+      10 +  def run(scenario)                                            
+      11 +    holdings, target = build(scenario)                         
+      12 +    orders = Portfolio.new(holdings: holdings, target_allocatio
+         +n: target).rebalance                                           
+      13 +    Result.new(name: scenario[:name], orders: orders, report: I
+         +nvariants.check(holdings, target, orders), error: nil)         
+      14 +  rescue ArgumentError => e                                    
+      15 +    Result.new(name: scenario[:name], orders: [], report: nil, 
+         +error: e)                                                      
+      16 +  end                                                          
+      17 +                                                               
+      18 +  def build(scenario)                                          
+      19 +    stocks = scenario[:prices].to_h { |symbol, price| [symbol, 
+         +Stock.new(symbol, price)] }                                    
+      20 +    [scenario[:holdings].transform_keys(stocks), scenario[:targ
+         +et].transform_keys(stocks)]                                    
+      21 +  end                                                          
+      22 +                                                               
+      23 +  def matches_expected?(scenario, result)                      
+      24 +    expected = scenario[:expected]                             
+      25 +    return result.error.is_a?(expected) if expected.is_a?(Class
+         +)                                                              
+      26 +                                                               
+      27 +    result.error.nil? && summary(result.orders) == expected    
+      28 +  end                                                          
+      29 +                                                               
+      30 +  def summary(orders)                                          
+      31 +    orders.map { |order| [order.side, order.stock.symbol, order
+         +.quantity] }                                                   
+      32 +  end                                                          
+      33 +end                                                            
+
+● Verde: los 10 escenarios cumplen el resultado esperado y las 5 invariantes. No
+  apareció ningún bug. Commit:
+
+● Bash(git add -A && git commit -q -m "Ciclo 11: escenarios nombrados como
+      datos…)
+  ⎿  f163c73 Ciclo 11: escenarios nombrados como datos
+
+● Ciclo 12, rojo: 500 portafolios aleatorios con semilla fija. También agrego un
+  test que verifica que la generación es reproducible.
+
+● Bash(cat > test/random_portfolios_test.rb <<'EOF'
+      require "minitest/autorun"…)
+  ⎿  Finished in 0.002373s, 11376.9908 runs/s, 17697.5412 assertions/s.
+       1) Error:
+     NoMethodError: undefined method 'random_scenarios' for module Evaluati
+     … +2 lines (ctrl+o to expand)
+  ⎿  Created test/random_portfolios_test.rb +18
+       1 +require "minitest/autorun"                                     
+       2 +require "evaluation"                                           
+       3 +                                                               
+       4 +class RandomPortfoliosTest < Minitest::Test                    
+       5 +  def test_same_seed_generates_same_portfolios                 
+       6 +    assert_equal Evaluation.random_scenarios(count: 20, seed: 7
+         +),                                                             
+       7 +                 Evaluation.random_scenarios(count: 20, seed: 7
+         +)                                                              
+       8 +  end                                                          
+       9 +                                                               
+      10 +  def test_random_portfolios_satisfy_all_invariants            
+      11 +    failures = Evaluation.random_scenarios(count: 500, seed: Ev
+         +aluation::SEED).reject do |scenario|                           
+      12 +      result = Evaluation.run(scenario)                        
+      13 +      result.error.nil? && result.report.ok?                   
+      14 +    end                                                        
+      15 +                                                               
+      16 +    assert_empty failures.map { |scenario| scenario[:name] }   
+      17 +  end                                                          
+      18 +end                                                            
+
+● Update(evals/evaluation.rb)
+  ⎿  Added 21 lines
+       4 
+       5  module Evaluation
+       6    Result = Data.define(:name, :orders, :report, :error)
+       7 +  SEED = 42                                                    
+       8 +  SYMBOLS = %w[META AAPL TSLA NVDA AMZN GOOG MSFT NFLX].freeze 
+       9 
+      10    module_function
+      11 
+      12 +  def random_scenarios(count:, seed:)                          
+      13 +    rng = Random.new(seed)                                     
+      14 +    Array.new(count) { |index| random_scenario(rng, index) }   
+      15 +  end                                                          
+      16 +                                                               
+      17 +  def random_scenario(rng, index)                              
+      18 +    symbols = SYMBOLS.sample(rng.rand(1..SYMBOLS.size), random:
+         + rng)                                                          
+      19 +    held = symbols.select { rng.rand < 0.7 }                   
+      20 +    targeted = symbols.select { rng.rand < 0.7 }.then { |list| 
+         +list.empty? ? [symbols.first] : list }                         
+      21 +    raw_weights = targeted.to_h { |symbol| [symbol, rng.rand(1.
+         +.10)] }                                                        
+      22 +                                                               
+      23 +    {                                                          
+      24 +      name: "aleatorio ##{index}",                             
+      25 +      prices: symbols.to_h { |symbol| [symbol, Rational(rng.ran
+         +d(1..100_000), 100)] },                                        
+      26 +      holdings: held.to_h { |symbol| [symbol, Rational(rng.rand
+         +(0..100_000), rng.rand(1..100))] },                            
+      27 +      target: raw_weights.transform_values { |weight| Rational(
+         +weight, raw_weights.values.sum) }                              
+      28 +    }                                                          
+      29 +  end                                                          
+      30 +                                                               
+      31    def run(scenario)
+      32      holdings, target = build(scenario)
+      33      orders = Portfolio.new(holdings: holdings, target_allocatio
+          n: target).rebalance
+
+● Bash(rake 2>&1 | grep -E -A4 'Failure:|Error:' | head -12; rake 2>&1 | grep
+      runs; ruby -Ilib -Ievals -e 'require "evaluation";
+      s=Evaluation.random_scenarios(count: 5…)
+  ⎿  Finished in 0.030867s, 874.7290 runs/s, 1457.8817 assertions/s.
+     27 runs, 45 assertions, 0 failures, 0 errors, 0 skips
+     {orders: 1921, sin_ordenes: 85, fuera_obj: 277, no_poseidas: 313, vaci
+     os: 29}
+
+● Verde pasó las 27 pruebas, y de los 500 portafolios aleatorios, 277 tienen
+  acciones fuera del objetivo, 313 carecen de alguna acción objetivo y 29 están
+  vacíos. Ahora hago el commit y corro bin/verify. · summary
+
+● Bash(git add -A && git commit -q -m "Ciclo 12: invariantes sobre 500
+      portafolios aleatorios…)
+  ⎿  Escenario                      | Órdenes generadas
+            | Esperado | Invariantes  | Error máx. peso
+     -------------------------------|--------------------------------------
+     … +20 lines (ctrl+o to expand)
+  ⎿  Created bin/verify +49
+       1 +#!/usr/bin/env ruby                                            
+       2 +$LOAD_PATH.unshift(*%w[lib evals].map { |dir| File.expand_path(
+         +"../#{dir}", __dir__) })                                       
+       3 +require "evaluation"                                           
+       4 +require "scenarios"                                            
+       5 +                                                               
+       6 +def quantity(value) = value.denominator == 1 ? value.to_i.to_s 
+         +: value.to_s                                                   
+       7 +                                                               
+       8 +def orders_text(orders)                                        
+       9 +  return "—" if orders.empty?                                  
+      10 +                                                               
+      11 +  orders.map { |o| "#{o.side == :sell ? 'vende' : 'compra'} #{o
+         +.stock.symbol} #{quantity(o.quantity)}" }.join(", ")           
+      12 +end                                                            
+      13 +                                                               
+      14 +def invariants_text(report)                                    
+      15 +  failed = report.results.reject { |_, ok| ok }.keys           
+      16 +  failed.empty? ? "OK" : "FALLA: #{failed.join(', ')}"         
+      17 +end                                                            
+      18 +                                                               
+      19 +def error_text(value) = value.zero? ? "0" : format("%.2e", valu
+         +e)                                                             
+      20 +                                                               
+      21 +rows = SCENARIOS.map do |scenario|                             
+      22 +  result = Evaluation.run(scenario)                            
+      23 +  expected = Evaluation.matches_expected?(scenario, result)    
+      24 +  if result.error                                              
+      25 +    [scenario[:name], result.error.class.name, expected ? "OK" 
+         +: "FALLA", "n/a", "n/a", expected]                             
+      26 +  else                                                         
+      27 +    report = result.report                                     
+      28 +    [scenario[:name], orders_text(result.orders), expected ? "O
+         +K" : "FALLA",                                                  
+      29 +     invariants_text(report), error_text(report.max_weight_erro
+         +r), expected && report.ok?]                                    
+      30 +  end                                                          
+      31 +end                                                            
+      32 +                                                               
+      33 +random = Evaluation.random_scenarios(count: 500, seed: Evaluati
+         +on::SEED).map { |s| Evaluation.run(s) }                        
+      34 +passed = random.count { |r| r.error.nil? && r.report.ok? }     
+      35 +rows << ["500 aleatorios (semilla #{Evaluation::SEED})", "#{ran
+         +dom.sum { |r| r.orders.size }} órdenes", "—",                  
+      36 +         passed == random.size ? "OK (#{passed}/#{random.size})
+         +" : "FALLA (#{passed}/#{random.size})",                        
+      37 +         error_text(random.filter_map { |r| r.report&.max_weigh
+         +t_error }.max), passed == random.size]                         
+      38 +                                                               
+      39 +header = ["Escenario", "Órdenes generadas", "Esperado", "Invari
+         +antes", "Error máx. peso"]                                     
+      40 +table = [header, *rows.map { |row| row.first(5) }]             
+     … +9 lines (ctrl+o to expand)
+
+● La tabla sale bien. Ahora verifico que bin/verify también reporta las fallas.
+  Meto un error temporal en Portfolio (calcular sobre el 99% del valor objetivo)
+  y después lo revierto:
+
+● Bash(sed -i 's/total \* @target_allocation.fetch(stock, 0)$/total *
+      @target_allocation.fetch(stock, 0) * 99\/100r/' lib/portfolio.rb && git
+      diff --stat && bin/verify…)
+  ⎿   lib/portfolio.rb | 2 +-
+      1 file changed, 1 insertion(+), 1 deletion(-)
+     ya balanceado                  | vende META 1/25, vende AAPL 3/25
+     … +13 lines (ctrl+o to expand)
+
+● Bash(sed -i 's/total \* @target_allocation.fetch(stock, 0)$/total *
+      @target_allocation.fetch(stock, 0) * 99\/100r/' lib/portfolio.rb && {
+      bin/verify > /dev/null; ech…)
+  ⎿  exit con mutación=1
+     ?? bin/
+     {value_preserved: true, weights_match: true, no_oversell: true, self_f
+     … +5 lines (ctrl+o to expand)
+
+● bin/verify sale con código 1 ante cualquier fallo y la mutación ya se
+  revirtió. Con la mutación del 99%, el error de peso no se movió, pero las
+  invariantes de valor, autofinanciamiento e idempotencia sí la detectaron, así
+  que conviene tener varias que se complementen. Ahora actualizo el README y
+  CLAUDE.md. · summary
+
+● Write(README.md)
+  ⎿  Wrote 43 lines to README.md
+       1 # Fintual Portfolio
+       2 
+       3 `Portfolio#rebalance` indica qué acciones vender y comprar para
+         volver a una
+       4 distribución objetivo. Las decisiones de diseño y la bitácora TD
+         D están en
+       5 [CLAUDE.md](CLAUDE.md).
+       6 
+       7 ```sh
+       8 rake          # tests unitarios, escenarios e invariantes
+     … +35 lines (ctrl+o to expand)
+
+● Bash(python3 - <<'EOF'
+      import re…)
+  ⎿  1
+     test/scenarios_test.rb:7:    define_method("test_#{scenario[:name]}")
+     do
+     … +10 lines (ctrl+o to expand)
+  ⎿  Updated CLAUDE.md +22 -1
+       9  - Ruby + Minitest, desarrollado con TDD estricto: rojo → verde
+          → refactor.
+      10  - Un commit por ciclo TDD, para que el historial muestre el raz
+          onamiento.
+      11  - **Sin comentarios en el código.** Toda explicación vive en es
+          te archivo.
+      12 -- Correr los tests: `ruby -Ilib -Itest test/portfolio_test.rb` 
+      12 +- Correr los tests: `rake`. Reporte de evals: `bin/verify` (el 
+         +shebang es la                                                  
+      13 +  única línea con `#`, necesaria para ejecutarlo).             
+      14 
+      15  ## API
+      16 
+     ...
+      85  8. Peso negativo → `ArgumentError`.
+      86  9. `rebalance` no muta. Pasó sin cambios; se validó con una mut
+          ación.
+      87 
+      88 +10. Verificador de invariantes (`evals/invariants.rb`). Cada in
+         +variante tiene                                                 
+      89 +    un test con órdenes incorrectas que demuestra que la detect
+         +a.                                                             
+      90 +11. Diez escenarios como datos (`evals/scenarios.rb`). Todos pa
+         +saron sin                                                      
+      91 +    cambios en `Portfolio`.                                    
+      92 +12. 500 portafolios aleatorios con semilla 42. Todos pasaron.  
+      93 +                                                               
+      94  Los tests que pasan sin cambios en el código (6 y 9) verifican
+          invariantes del
+      95  comportamiento ya construido; para no confiar en un test que nu
+          nca falló, se
+      96  introdujo temporalmente un error en el código y se confirmó que
+           el test lo
+     ...
+      102    se deben usar `Rational`.
+      103  - Un precio 0 produce `ZeroDivisionError`; no se valida.
+      104  - No se validan cantidades negativas en `holdings`.
+      105 +- Precios `Float`: el cálculo deja de ser exacto. Con META a 0
+          +.1 y AAPL a 0.2,                                              
+      106 +  3 META y 1 AAPL con objetivo 60/40 (ya balanceado) genera un
+          +a venta de                                                    
+      107 +  5.55e-16 META y fallan cuatro invariantes. Pendiente de deci
+          +sión.                                                         
+      108  - `Portfolio` guarda la referencia al hash recibido: si quien
+           lo llama lo
+      109    modifica después, el portfolio ve el cambio.
+      110 +                                                              
+      111 +## Evals deterministas                                        
+      112 +                                                              
+      113 +- `evals/invariants.rb`: `Invariants.check(holdings, target, o
+          +rders)` devuelve                                              
+      114 +  un `Report` con cada invariante y el error máximo de peso. `
+          +TOLERANCE = 0`.                                               
+      115 +- `evals/scenarios.rb`: `SCENARIOS`, casos con `prices`, `hold
+          +ings`, `target`                                               
+      116 +  (por símbolo) y `expected` (lista `[lado, símbolo, cantidad]
+          +` o una clase de                                              
+      117 +  error). Las cantidades esperadas se calculan a mano, no con 
+          +`Portfolio`.                                                  
+      118 +- `evals/evaluation.rb`: construye los `Stock`, corre el rebal
+          +anceo, compara                                                
+      119 +  con lo esperado y genera escenarios aleatorios (`SEED = 42`)
+          +.                                                             
+      120 +- Justificación y tolerancias para lectores humanos: README.md
+          +.                                                             
+● La capa de evals está lista: rake corre 27 tests sin fallas y bin/verify
+  imprime la tabla con todo OK. Hay un commit por ciclo (10 a 12) y uno más para
+  bin/verify y la documentación. No toqué el diseño de Portfolio.
+
+  Lo que se agregó:
+  - Escenarios (evals/scenarios.rb): 10 casos que incluyen los 7 que pediste,
+    más tres: desbalanceado simple, peso objetivo 0 explícito y valor cero
+    además de portafolio vacío. Las cantidades esperadas las calculé a mano,
+    aparte, no con Portfolio. Por ejemplo, con decimales da vender 1337/2263 de
+    AAPL y comprar 1337/4115 de META.
+  - Invariantes (evals/invariants.rb): las cinco que pediste. Primero escribí
+    tests que fallaban: cada uno le pasa al verificador órdenes deliberadamente
+    malas para comprobar que las detecta.
+  - 500 portafolios aleatorios con semilla 42, reproducibles: 277 tienen alguna
+    acción fuera del objetivo, 313 alguna acción objetivo que no poseen y 29
+    están vacíos. No usé gemas nuevas; Rake viene con Ruby.
+  - bin/verify: imprime la tabla y sale con código 1 si algo falla. Lo comprobé
+    metiendo un error temporal en Portfolio: el reporte mostró las fallas y el
+    código de salida fue 1.
+  - README: explica la equivalencia con una eval de LLM. Casos con respuesta
+    esperada equivalen a respuestas de referencia, y las invariantes equivalen a
+    los graders. Como el cálculo es determinista, una sola corrida basta y el
+    resultado es pasa o falla.
+
+  Decisiones de tolerancia:
+  - Tolerancia 0. Todo es Rational, así que cualquier diferencia es un bug. Esa
+    prueba con el error temporal lo confirma: el error de peso quedó en 0 y el
+    bug lo detectaron las otras invariantes, cosa que una tolerancia mayor
+    podría tapar.
+  - Valor total 0. Si el portafolio no vale nada, los pesos no están definidos,
+    así que el error de peso cuenta como 0.
+
+  No apareció ningún bug dentro del diseño acordado. Hay un hallazgo fuera de 
+  él, que todavía no corregí: con precios Float, que es lo que devolvería un
+  current_price real conectado a una API, el cálculo deja de ser exacto.
+  Ejemplo: 3 META a 0.1 y 1 AAPL a 0.2, con objetivo 60/40, ya está balanceado.
+  Aun así genera una venta de 5.55e-16 META y fallan cuatro invariantes. Lo dejé
+  documentado como límite pendiente en CLAUDE.md y en el README. Arreglarlo
+  cambia el diseño, así que la decisión es tuya:
+
+  1. Dejarlo como límite documentado. Coincide con la decisión 1A, y es lo más
+     simple para un ejercicio de una hora.
+  2. Convertir el precio con current_price.to_r. El cálculo vuelve a ser exacto
+     sobre el valor binario del Float. Es un cambio de una línea, más un
+     escenario con Float.
+  3. Redondear las cantidades (por ejemplo a 1e-8) y usar una tolerancia mayor 
+     que 0 en las invariantes. Es más realista, pero cambia la decisión de
+     tolerancia 0.
+
+✻ Crunched for 3m 37s · done 1:48
+
+❯ opción 1, déjalo como límite documentado y explica en claude.md todo lo que   
+  quede pendiente por decidir                                                   
+
+● Bash(grep -n '' CLAUDE.md | sed -n '95,130p')
+  ⎿  95:comportamiento ya construido; para no confiar en un test que nunca
+     falló, se
+     96:introdujo temporalmente un error en el código y se confirmó que el
+     … +23 lines (ctrl+o to expand)
+
+● Bash(python3 - <<'EOF'
+      p = "CLAUDE.md"…)
+  ⎿  ## Límites conocidos
+
+     Decisiones ya tomadas que dejan casos fuera de alcance a propósito.
+     … +7 lines (ctrl+o to expand)
+  ⎿  Updated CLAUDE.md +35 -9
+       98 
+       99  ## Límites conocidos
+      100 
+      101 -- Algunos pesos `Float` no suman exactamente 1 (`[0.01, 0.29, 
+          -0.7].sum != 1`) y se rechazan;                                
+      102 -  se deben usar `Rational`.                                   
+      103 -- Un precio 0 produce `ZeroDivisionError`; no se valida.      
+      104 -- No se validan cantidades negativas en `holdings`.           
+      105 -- Precios `Float`: el cálculo deja de ser exacto. Con META a 0
+          -.1 y AAPL a 0.2,                                              
+      106 -  3 META y 1 AAPL con objetivo 60/40 (ya balanceado) genera un
+          -a venta de                                                    
+      107 -  5.55e-16 META y fallan cuatro invariantes. Pendiente de deci
+          -sión.                                                         
+      108 -- `Portfolio` guarda la referencia al hash recibido: si quien 
+          -lo llama lo                                                   
+      109 -  modifica después, el portfolio ve el cambio.                
+      101 +Decisiones ya tomadas que dejan casos fuera de alcance a propó
+          +sito.                                                         
+      102 
+      103 +- **Precios `Float` (decidido: límite documentado).** El cálcu
+          +lo solo es exacto                                             
+      104 +  con precios `Rational` o enteros. Con `Float` aparecen órden
+          +es espurias: META                                             
+      105 +  a 0.1 y AAPL a 0.2, 3 META y 1 AAPL con objetivo 60/40 (ya b
+          +alanceado) genera                                             
+      106 +  una venta de 5.55e-16 META y fallan cuatro invariantes. Se d
+          +escartaron, por                                               
+      107 +  ahora, convertir con `current_price.to_r` y redondear cantid
+          +ades con una                                                  
+      108 +  tolerancia mayor que 0; ambas cambian el diseño. Los escenar
+          +ios y los                                                     
+      109 +  portafolios aleatorios usan solo precios `Rational`.        
+      110 +- **Solo fracciones de acción** (decisión 1). Operar con accio
+          +nes enteras                                                   
+      111 +  requeriría una estrategia de redondeo y una tolerancia en la
+          +s invariantes.                                                
+      112 +                                                              
+      113 +## Pendiente por decidir                                      
+      114 +                                                              
+      115 +Casos que hoy no se validan ni se manejan. Cada uno sería un c
+          +iclo TDD más.                                                 
+      116 +                                                              
+      117 +1. **Precio 0 o negativo.** Hoy un precio 0 lanza `ZeroDivisio
+          +nError` y uno                                                 
+      118 +   negativo produce órdenes sin sentido. Opciones: `ArgumentEr
+          +ror` al                                                       
+      119 +   construir el `Stock` o el `Portfolio`, o dejarlo.          
+      120 +2. **Cantidades negativas en `holdings`** (posiciones cortas).
+          + Hoy se aceptan y                                             
+      121 +   se rebalancean como si fueran válidas. Opciones: `ArgumentE
+          +rror`, o                                                      
+      122 +   soportar posiciones cortas explícitamente.                 
+      123 +3. **Pesos `Float` en la distribución.** Hoy se exige suma exa
+          +cta a 1, por lo                                               
+      124 +   que `[0.01, 0.29, 0.7]` se rechaza. Opciones: mantener el r
+          +echazo, aceptar                                               
+      125 +   una tolerancia (p. ej. `1e-9`), o convertir con `rationaliz
+          +e`.                                                           
+      126 +4. **Identidad de `Stock`.** Las claves usan la identidad del 
+          +objeto: dos                                                   
+      127 +   `Stock.new("META", 100)` distintos son dos acciones diferen
+          +tes, y el                                                     
+      128 +   rebalanceo podría vender una y comprar la otra. Opciones: i
+          +gualdad por                                                   
+     … +11 lines (ctrl+o to expand)
+
+● Los precios Float quedaron como límite documentado. Reorganicé el final de
+  CLAUDE.md en dos secciones y lo dejé en un commit. No toqué el código; los 27
+  tests siguen pasando.
+
+  Límites conocidos (lo que ya decidiste dejar fuera):
+  - Precios Float: quedan fuera, con el ejemplo de la orden espuria y las dos
+    alternativas descartadas por ahora.
+  - Acciones enteras: fuera de alcance; solo se opera con fracciones.
+
+  Pendiente por decidir, cada caso con su comportamiento actual y las opciones:
+  1. Precio 0 o negativo: con precio 0 el cálculo falla por división por cero;
+     con uno negativo genera órdenes sin sentido.
+  2. Cantidades negativas en las posiciones: se aceptan como si fueran
+     posiciones cortas válidas.
+  3. Pesos Float en la distribución: se rechazan si no suman exactamente 1, sin
+     margen.
+  4. Identidad de Stock: este punto es nuevo. Dos Stock.new("META", 100)
+     distintos cuentan como acciones diferentes, así que el rebalanceo podría
+     vender una y comprar la otra.
+  5. Referencia al hash recibido: si quien crea el portfolio modifica el hash
+     después, el portfolio ve el cambio.
+  6. Comisiones y monto mínimo por orden: no existen, así que el rebalanceo
+     puede emitir órdenes muy pequeñas.
+
+  De estos, el que más vale la pena resolver es el 4. Es el único que puede
+  hacer que un caso normal salga mal: basta con crear dos veces el mismo Stock.
+  Se resuelve con un ciclo TDD corto, haciendo que dos acciones con el mismo
+  símbolo cuenten como la misma.
+
+✻ Crunched for 29s · done 1:53
+
+❯ Agrega guardrails al método rebalance: validaciones de entrada (distribución  
+  que suma 100%, precios positivos, cantidades no negativas) y validaciones de  
+  salida (no vender más de lo que hay, compras y ventas cuadradas). Si algo     
+  falla, que lance una excepción propia (Portfolio::GuardrailViolation) con un  
+  mensaje claro, sin intentar corregir. Primero escribe los tests que           
+  demuestren cada guardrail bloqueando un caso inválido. En el README, explica  
+  en dos líneas la diferencia entre estos guardrails y los tests.               
+
+● Answered Claude's questions:
+  ⎿  · Hoy Portfolio.new ya rechaza con ArgumentError una distribución que no 
+     suma 1 (tu decisión 2A: nunca existe un Portfolio inválido). Al mover las 
+     validaciones de entrada a guardrails de rebalance con 
+     Portfolio::GuardrailViolation, ¿qué hago con esa validación del 
+     constructor? → Ambos lugares (Recommended)
+
+● Los tests de ArgumentError ahora esperan GuardrailViolation, y los guardrails
+  de salida se probarán con una subclase que reemplaza compute_orders por un
+  cálculo defectuoso. · summary
+
+● Bash(sed -i 's/assert_raises(ArgumentError)/assert_raises(Portfolio::Guardrail
+      Violation)/' test/portfolio_test.rb && grep -c 'GuardrailViolation'
+      test/portfolio_test…)
+  ⎿  2
+           1 34 runs, 43 assertions, 0 failures, 9 errors, 0 skips
+           1 Finished in 0.030973s, 1097.7434 runs/s, 1388.3225 assertions/
+     … +15 lines (ctrl+o to expand)
+  ⎿  Updated test/portfolio_test.rb +2 -2
+      87    end
+      88 
+      89    def test_rejects_target_allocation_not_summing_one
+      90 -    assert_raises(ArgumentError) do                            
+      90 +    assert_raises(Portfolio::GuardrailViolation) do            
+      91        Portfolio.new(
+      92          holdings: { @meta => 1 },
+      93          target_allocation: { @meta => Rational(2, 5), @aapl =>
+          Rational(2, 5) }
+     ...
+       96    end
+       97 
+       98    def test_rejects_negative_target_weights
+       99 -    assert_raises(ArgumentError) do                           
+       99 +    assert_raises(Portfolio::GuardrailViolation) do           
+      100        Portfolio.new(
+      101          holdings: { @meta => 1 },
+      102          target_allocation: { @meta => Rational(3, 2), @aapl =>
+            Rational(-1, 2) }
+  ⎿  Created test/guardrails_test.rb +77
+       1 +require "minitest/autorun"                                     
+       2 +require "stock"                                                
+       3 +require "portfolio"                                            
+       4 +                                                               
+       5 +class GuardrailsTest < Minitest::Test                          
+       6 +  def setup                                                    
+       7 +    @meta = Stock.new("META", 100)                             
+       8 +    @aapl = Stock.new("AAPL", 50)                              
+       9 +    @holdings = { @meta => 6, @aapl => 8 }                     
+      10 +    @target = { @meta => 2/5r, @aapl => 3/5r }                 
+      11 +  end                                                          
+      12 +                                                               
+      13 +  def test_blocks_allocation_changed_to_not_sum_one_after_const
+         +ruction                                                        
+      14 +    portfolio = Portfolio.new(holdings: @holdings, target_alloc
+         +ation: @target)                                                
+      15 +    @target[@aapl] = 1/5r                                      
+      16 +                                                               
+      17 +    error = assert_raises(Portfolio::GuardrailViolation) { port
+         +folio.rebalance }                                              
+      18 +    assert_match "la distribución objetivo debe sumar 1 y suma 
+         +3/5", error.message                                            
+      19 +  end                                                          
+      20 +                                                               
+      21 +  def test_blocks_negative_quantity_at_construction            
+      22 +    error = assert_raises(Portfolio::GuardrailViolation) do    
+      23 +      Portfolio.new(holdings: { @meta => -3, @aapl => 8 }, targ
+         +et_allocation: @target)                                        
+      24 +    end                                                        
+      25 +    assert_match "la cantidad de META no puede ser negativa: -3
+         +", error.message                                               
+      26 +  end                                                          
+      27 +                                                               
+      28 +  def test_blocks_negative_quantity_set_after_construction     
+      29 +    portfolio = Portfolio.new(holdings: @holdings, target_alloc
+         +ation: @target)                                                
+      30 +    @holdings[@aapl] = -1                                      
+      31 +                                                               
+      32 +    error = assert_raises(Portfolio::GuardrailViolation) { port
+         +folio.rebalance }                                              
+      33 +    assert_match "la cantidad de AAPL no puede ser negativa: -1
+         +", error.message                                               
+      34 +  end                                                          
+      35 +                                                               
+      36 +  def test_blocks_zero_price                                   
+      37 +    portfolio = Portfolio.new(holdings: { Stock.new("META", 0) 
+         +=> 1 }, target_allocation: { @aapl => 1 })                     
+      38 +                                                               
+      39 +    error = assert_raises(Portfolio::GuardrailViolation) { port
+         +folio.rebalance }                                              
+      40 +    assert_match "el precio de META debe ser positivo: 0", erro
+         +r.message                                                      
+     … +37 lines (ctrl+o to expand)
+
+● Rojo: los 9 tests fallan porque todavía no existe la excepción. Ahora la
+  implementación:
+
+● Write(lib/portfolio.rb)
+  ⎿  Added 57 lines, removed 6 lines
+       1  require "order"
+       2 
+       3  class Portfolio
+       4 +  class GuardrailViolation < StandardError; end                
+       5 +                                                               
+       6    def initialize(holdings:, target_allocation:)
+       5 -    validate!(target_allocation)                               
+       7      @holdings = holdings
+       8      @target_allocation = target_allocation
+       9 +    guard_allocation!                                          
+      10 +    guard_quantities!                                          
+      11    end
+      12 
+      13    def rebalance
+      14 +    guard_allocation!                                          
+      15 +    guard_quantities!                                          
+      16 +    guard_prices!                                              
+      17 +    orders = compute_orders                                    
+      18 +    guard_no_oversell!(orders)                                 
+      19 +    guard_balanced!(orders)                                    
+      20 +    orders                                                     
+      21 +  end                                                          
+      22 +                                                               
+      23 +  private                                                      
+      24 +                                                               
+      25 +  def compute_orders                                           
+      26      total = total_value
+      27      orders = stocks.filter_map { |stock| order_for(stock, total
+          ) }
+      28      orders.partition { |order| order.side == :sell }.flatten
+      29    end
+      30 
+      16 -  private                                                      
+      31 +  def guard_allocation!                                        
+      32 +    @target_allocation.each do |stock, weight|                 
+      33 +      violation!("el peso objetivo de #{stock.symbol} no puede 
+         +ser negativo: #{weight}") if weight.negative?                  
+      34 +    end                                                        
+      35 +    sum = @target_allocation.values.sum                        
+      36 +    violation!("la distribución objetivo debe sumar 1 y suma #{
+         +sum}") unless sum == 1                                         
+      37 +  end                                                          
+      38 
+      18 -  def validate!(target_allocation)                             
+      19 -    weights = target_allocation.values                         
+      20 -    raise ArgumentError, "target weights must not be negative" 
+         -if weights.any?(&:negative?)                                   
+      21 -    raise ArgumentError, "target allocation must sum to 1" unle
+         -ss weights.sum == 1                                            
+      39 +  def guard_quantities!                                        
+      40 +    @holdings.each do |stock, quantity|                        
+      41 +      violation!("la cantidad de #{stock.symbol} no puede ser n
+         +egativa: #{quantity}") if quantity.negative?                   
+      42 +    end                                                        
+      43    end
+      44 
+      45 +  def guard_prices!                                            
+      46 +    stocks.each do |stock|                                     
+      47 +      price = stock.current_price                              
+      48 +      violation!("el precio de #{stock.symbol} debe ser positiv
+         +o: #{price}") unless price.positive?                           
+      49 +    end                                                        
+      50 +  end                                                          
+      51 +                                                               
+      52 +  def guard_no_oversell!(orders)                               
+      53 +    orders.select { |order| order.side == :sell }.each do |orde
+         +r|                                                             
+      54 +      held = @holdings.fetch(order.stock, 0)                   
+      55 +      next if order.quantity <= held                           
+      56 +                                                               
+      57 +      violation!("se venderían #{order.quantity} #{order.stock.
+         +symbol} pero solo hay #{held}")                                
+      58 +    end                                                        
+      59 +  end                                                          
+      60 +                                                               
+      61 +  def guard_balanced!(orders)                                  
+      62 +    sold = traded_value(orders, :sell)                         
+      63 +    bought = traded_value(orders, :buy)                        
+      64 +    violation!("las ventas (#{sold}) y las compras (#{bought}) 
+         +no cuadran") unless sold == bought                             
+      65 +  end                                                          
+      66 +                                                               
+      67 +  def violation!(message)                                      
+      68 +    raise GuardrailViolation, message                          
+      69 +  end                                                          
+      70 +                                                               
+      71 +  def traded_value(orders, side)                               
+      72 +    orders.select { |order| order.side == side }.sum { |order| 
+         +order.quantity * order.stock.current_price }                   
+      73 +  end                                                          
+      74 +                                                               
+      75    def stocks
+      76      @holdings.keys | @target_allocation.keys
+      77    end
+
+● Bash(rake 2>&1 | grep -E -A5 'Failure:|Error:' | head -40; rake 2>&1 | grep
+      runs)
+  ⎿    1) Error:
+     InvariantsTest#test_detects_selling_more_than_held:
+     Portfolio::GuardrailViolation: la cantidad de META no puede ser negati
+     … +14 lines (ctrl+o to expand)
+
+● Los 9 tests de guardrails pasan, pero dos piezas del arnés de evals se
+  rompieron como era de esperar: el verificador de idempotencia ahora rechaza
+  cantidades negativas y debe contar como "no idempotente", y los escenarios de
+  "no suma 100%" y Evaluation.run aún esperan ArgumentError. · summary
+
+● Bash(sed -i 's/        idempotent: Portfolio.new(holdings: after,
+      target_allocation: target_allocation).rebalance.empty?/        idempotent:
+      idempotent?(after, targe…)
+  ⎿  evals/invariants.rb:22:        idempotent: idempotent?(after, target_a
+     llocation)
+     evals/invariants.rb:28:  def idempotent?(holdings, target_allocation)
+     … +11 lines (ctrl+o to expand)
+  ⎿  Updated evals/invariants.rb +7 -1
+      19          weights_match: within_tolerance?(max_weight_error),
+      20          no_oversell: orders.none? { |o| o.side == :sell && o.qu
+          antity > holdings.fetch(o.stock, 0) },
+      21          self_financed: within_tolerance?(traded(orders, :sell)
+          - traded(orders, :buy)),
+      22 -        idempotent: Portfolio.new(holdings: after, target_alloc
+         -ation: target_allocation).rebalance.empty?                     
+      22 +        idempotent: idempotent?(after, target_allocation)      
+      23        },
+      24        max_weight_error: max_weight_error
+      25      )
+      26    end
+      27 
+      28 +  def idempotent?(holdings, target_allocation)                 
+      29 +    Portfolio.new(holdings: holdings, target_allocation: target
+         +_allocation).rebalance.empty?                                  
+      30 +  rescue Portfolio::GuardrailViolation                         
+      31 +    false                                                      
+      32 +  end                                                          
+      33 +                                                               
+      34    def apply(orders, holdings)
+      35      orders.each_with_object(holdings.dup) do |order, result|
+      36        signed = order.side == :sell ? -order.quantity : order.qu
+          antity
+  ⎿  Updated evals/evaluation.rb +1 -1
+      32      holdings, target = build(scenario)
+      33      orders = Portfolio.new(holdings: holdings, target_allocatio
+          n: target).rebalance
+      34      Result.new(name: scenario[:name], orders: orders, report: I
+          nvariants.check(holdings, target, orders), error: nil)
+      35 -  rescue ArgumentError => e                                    
+      35 +  rescue Portfolio::GuardrailViolation => e                    
+      36      Result.new(name: scenario[:name], orders: [], report: nil,
+          error: e)
+      37    end
+      38 
+  ⎿  Updated evals/scenarios.rb +3 -1
+      1 +require "portfolio"                                             
+      2 +                                                                
+      3  SCENARIOS = [
+      4    {
+      5      name: "ya balanceado",
+     ...
+      69      prices: { "META" => 100, "AAPL" => 50 },
+      70      holdings: { "META" => 4, "AAPL" => 12 },
+      71      target: { "META" => 2/5r, "AAPL" => 2/5r },
+      70 -    expected: ArgumentError                                    
+      72 +    expected: Portfolio::GuardrailViolation                    
+      73    }
+      74  ].freeze
+
+● Todo en verde. Ahora reviso cómo cambió el límite de precios Float:
+
+● Bash(ruby -Ilib -e 'require "stock"; require "portfolio";
+      m=Stock.new("META",0.1); a=Stock.new("AAPL",0.2); begin; p
+      Portfolio.new(holdings: {m=>3,a=>1}, target_allo…)
+  ⎿  Portfolio::GuardrailViolation: las ventas (5.551115123125783e-17) y la
+     s compras (0) no cuadran
+
+● Con precios Float, el guardrail de salida ahora bloquea el caso en vez de
+  devolver la orden espuria. Actualizo la documentación:
+
+  Searched for 1 pattern (ctrl+o to expand)
+
+● Bash(sed -n '43,50p;99,140p' CLAUDE.md; sed -n '36,45p' README.md)
+  ⎿  ### 2. La distribución objetivo debe sumar exactamente 1
+
+     Si no suma 1, o si algún peso es negativo, `Portfolio.new` lanza
+     … +55 lines (ctrl+o to expand)
+
+● Bash(python3 - <<'EOF'
+      p = "CLAUDE.md"…)
+  ⎿  Finished in 0.034344s, 989.9821 runs/s, 1921.7299 assertions/s.
+     34 runs, 66 assertions, 0 failures, 0 errors, 0 skips
+     Todo OK · tolerancia: 0
+     ec676c8 Ciclo 13: guardrails de entrada y salida en rebalance
+  ⎿  Updated CLAUDE.md +38 -18
+      43  ### 2. La distribución objetivo debe sumar exactamente 1
+      44 
+      45  Si no suma 1, o si algún peso es negativo, `Portfolio.new` lanz
+          a
+      46 -`ArgumentError`. Se prefiere fallar temprano a normalizar en si
+         -lencio                                                         
+      46 +`Portfolio::GuardrailViolation` (ver "Guardrails"). Se prefiere
+         + fallar temprano a normalizar en silencio                      
+      47  (40/40 → 50/50 escondería un error de tipeo) o a inventar un co
+          ncepto de
+      48  efectivo. Los pesos deben ser `Rational` (o enteros) porque la
+          suma se compara
+      49  exactamente, sin tolerancia.
+     ...
+      81     Se corrigió usando `Rational(numerador, precio)`.
+      82  6. Propiedad: aplicar las órdenes deja la distribución exacta y
+           lo vendido
+      83     financia lo comprado. Pasó sin cambios; se validó con una mu
+          tación.
+      84 -7. Distribución que no suma 1 → `ArgumentError`.               
+      85 -8. Peso negativo → `ArgumentError`.                            
+      84 +7. Distribución que no suma 1 → `ArgumentError` (hoy `Guardrail
+         +Violation`).                                                   
+      85 +8. Peso negativo → `ArgumentError` (hoy `GuardrailViolation`). 
+      86  9. `rebalance` no muta. Pasó sin cambios; se validó con una mut
+          ación.
+      87 
+      88  10. Verificador de invariantes (`evals/invariants.rb`). Cada in
+          variante tiene
+     ...
+      90  11. Diez escenarios como datos (`evals/scenarios.rb`). Todos pa
+          saron sin
+      91      cambios en `Portfolio`.
+      92  12. 500 portafolios aleatorios con semilla 42. Todos pasaron.
+      93 +13. Guardrails en `rebalance` con `Portfolio::GuardrailViolatio
+         +n`. Nueve tests                                                
+      94 +    en rojo primero (siete nuevos y los dos de `ArgumentError` 
+         +del constructor).                                              
+      95 +    El arnés de evals se adaptó: la idempotencia cuenta como fa
+         +llida si el                                                    
+      96 +    estado resultante viola un guardrail.                      
+      97 
+      98  Los tests que pasan sin cambios en el código (6 y 9) verifican
+          invariantes del
+      99  comportamiento ya construido; para no confiar en un test que nu
+          nca falló, se
+     ...
+      105  Decisiones ya tomadas que dejan casos fuera de alcance a propó
+           sito.
+      106 
+      107  - **Precios `Float` (decidido: límite documentado).** El cálcu
+           lo solo es exacto
+      104 -  con precios `Rational` o enteros. Con `Float` aparecen órden
+          -es espurias: META                                             
+      105 -  a 0.1 y AAPL a 0.2, 3 META y 1 AAPL con objetivo 60/40 (ya b
+          -alanceado) genera                                             
+      106 -  una venta de 5.55e-16 META y fallan cuatro invariantes. Se d
+          -escartaron, por                                               
+      108 +  con precios `Rational` o enteros. Con `Float`, META a 0.1 y 
+          +AAPL a 0.2, 3 META                                            
+      109 +  y 1 AAPL con objetivo 60/40 (ya balanceado) calcularía una v
+          +enta espuria de                                               
+      110 +  5.55e-16 META; desde el ciclo 13 el guardrail de cuadratura 
+          +la bloquea con                                                
+      111 +  `GuardrailViolation` ("las ventas (5.55e-17) y las compras (
+          +0) no cuadran"),                                              
+      112 +  así que con `Float` `rebalance` puede fallar en vez de respo
+          +nder. Se descartaron, por                                     
+      113    ahora, convertir con `current_price.to_r` y redondear cantid
+           ades con una
+     … +55 lines (ctrl+o to expand)
+  ⎿  Updated README.md +8 -2
+      39    modelo, pero se verifican ambos: uno mira el estado final y e
+          l otro el flujo
+      40    de órdenes.
+      41  - **Precios `Float`.** Quedan fuera del dominio (decisión de us
+          ar `Rational`).
+      42 -  Con `Float`, un portafolio balanceado genera órdenes espurias
+         - del orden de                                                  
+      43 -  `1e-16` acciones; ver "Límites conocidos" en CLAUDE.md.      
+      42 +  Con `Float`, un portafolio balanceado calcularía órdenes espu
+         +rias del orden de                                              
+      43 +  `1e-16` acciones, que el guardrail de cuadratura bloquea; ver
+         + "Límites                                                      
+      44 +  conocidos" en CLAUDE.md.                                     
+      45 +                                                               
+      46 +## Guardrails vs. tests                                        
+      47 +                                                               
+      48 +Los tests y las evals corren antes de publicar y demuestran que
+         + el código es correcto con los casos que elegimos.             
+      49 +Los guardrails corren en cada llamada a `rebalance`, con datos 
+         +reales, y bloquean con `Portfolio::GuardrailViolation` cualquie
+         +r entrada o resultado inválido que los tests no anticiparon.   
+
+● rebalance ya tiene sus guardrails: si una validación falla, lanza
+  Portfolio::GuardrailViolation con un mensaje claro y no intenta corregir nada.
+  La suite pasa completa (34 tests), bin/verify da todo OK y quedó todo en un
+  commit (ciclo 13).
+
+  Cómo lo hice: primero escribí los tests y los dejé en rojo: 7 nuevos, uno por
+  cada caso inválido, más los 2 que esperaban ArgumentError en el constructor.
+  Recién después escribí el código. Cada test revisa también el texto del
+  mensaje. Por ejemplo:
+  - la cantidad de META no puede ser negativa: -3
+  - se venderían 7 META pero solo hay 6
+  - las ventas (200) y las compras (250) no cuadran
+
+  Validaciones de entrada:
+  - Distribución que suma 1, sin pesos negativos, sin cantidades negativas: se
+    revisa en Portfolio.new, como elegiste, y otra vez en rebalance. La segunda
+    revisión atrapa los datos que alguien modifica después de crear el
+    portfolio; hay un test para ese caso.
+  - Precios positivos: se revisa solo en rebalance, porque el precio se lee en
+    ese momento. Revisa tanto las acciones que tienes como las del objetivo que
+    aún no tienes.
+
+  Validaciones de salida:
+  - No vender más de lo que hay, y compras y ventas cuadradas exactamente. Con
+    el cálculo actual, que está correcto, no hay forma de activarlas desde
+    fuera: existen para frenar bugs futuros. Para probarlas, el test usa una
+    versión de Portfolio con el cálculo de órdenes reemplazado por uno
+    defectuoso.
+
+  Efectos secundarios:
+  - Pendientes resueltos: precios no positivos y cantidades negativas. Antes un
+    precio 0 hacía fallar el cálculo por división por cero; ahora da un error
+    claro.
+  - Precios Float: el caso de la orden espuria ya no devuelve una venta de
+    5.55e-16 acciones. Ahora el guardrail de cuadratura lo bloquea. Es más
+    seguro, pero con precios Float rebalance puede fallar en vez de responder.
+    Lo dejé documentado en el límite.
+  - Arnés de evals: el verificador de idempotencia rebalancea el estado que
+    dejan las órdenes. Si ese estado ya es inválido (por ejemplo, con cantidades
+    negativas), ahora cuenta como "no idempotente" en vez de cortar la
+    ejecución. El escenario de distribución inválida ahora espera la nueva
+    excepción.
+
+  CLAUDE.md tiene una sección nueva de guardrails, y la lista de pendientes bajó
+  de 6 a 4. El README tiene las dos líneas que pediste: los tests demuestran
+  antes de publicar que el código es correcto en los casos elegidos; los
+  guardrails corren en cada llamada con datos reales y bloquean lo que los tests
+  no anticiparon.
+
+✻ Sautéed for 1m 58s · done 1:56
+
+❯ resuelve la identidad de Stock con igualdad por símbolo                       
+
+● Ciclo 14, rojo. Escribo dos tests: uno de igualdad en Stock y otro que muestra
+  el problema real en rebalance. Hoy, si la distribución usa otra instancia de
+  META, el rebalanceo vende toda la META "vieja" y compra la "nueva".
+
+● Bash(cat > test/stock_test.rb <<'EOF'
+      require "minitest/autorun"…)  ⎿    1) Failure:
+     StockTest#test_stocks_with_same_symbol_are_equal_hash_keys [test/stock
+     _test.rb:9]:
+     … +16 lines (ctrl+o to expand)
+  ⎿  Created test/stock_test.rb +18
+       1 +require "minitest/autorun"                                     
+       2 +require "stock"                                                
+       3 +                                                               
+       4 +class StockTest < Minitest::Test                               
+       5 +  def test_stocks_with_same_symbol_are_equal_hash_keys         
+       6 +    a = Stock.new("META", 100)                                 
+       7 +    b = Stock.new("META", 100)                                 
+       8 +                                                               
+       9 +    assert_equal a, b                                          
+      10 +    assert a.eql?(b)                                           
+      11 +    assert_equal a.hash, b.hash                                
+      12 +    assert_equal 1, { a => 1 }.merge(b => 2).size              
+      13 +  end                                                          
+      14 +                                                               
+      15 +  def test_stocks_with_different_symbols_are_different         
+      16 +    refute_equal Stock.new("META", 100), Stock.new("AAPL", 100)
+      17 +  end                                                          
+      18 +end                                                            
+  ⎿  Updated test/portfolio_test.rb +12
+       86      assert_equal sold, bought
+       87    end
+       88 
+       89 +  def test_treats_distinct_instances_with_same_symbol_as_same_
+          +stock                                                         
+       90 +    portfolio = Portfolio.new(                                
+       91 +      holdings: { Stock.new("META", 100) => 6, @aapl => 8 },  
+       92 +      target_allocation: { Stock.new("META", 100) => Rational(
+          +2, 5), @aapl => Rational(3, 5) }                              
+       93 +    )                                                         
+       94 +                                                              
+       95 +    assert_equal [                                            
+       96 +      Order.new(stock: @meta, side: :sell, quantity: 2),      
+       97 +      Order.new(stock: @aapl, side: :buy, quantity: 4)        
+       98 +    ], portfolio.rebalance                                    
+       99 +  end                                                         
+      100 +                                                              
+      101    def test_rejects_target_allocation_not_summing_one
+      102      assert_raises(Portfolio::GuardrailViolation) do
+      103        Portfolio.new(
+
+● Rojo, y el test confirma el bug: vende 6 META, compra 4 AAPL y compra 4 META
+  "nueva", cuando lo correcto es vender 2 META y comprar 4 AAPL. Verde:
+
+● Bash(cat > lib/stock.rb <<'EOF'
+      class Stock…)
+  ⎿  Finished in 0.046146s, 801.8009 runs/s, 1560.2612 assertions/s.
+     37 runs, 72 assertions, 0 failures, 0 errors, 0 skips
+     Todo OK · tolerancia: 0
+  ⎿  Updated lib/stock.rb +9
+       9    def current_price
+      10      @price
+      11    end
+      12 +                                                               
+      13 +  def ==(other)                                                
+      14 +    other.is_a?(Stock) && symbol == other.symbol               
+      15 +  end                                                          
+      16 +  alias eql? ==                                                
+      17 +                                                               
+      18 +  def hash                                                     
+      19 +    symbol.hash                                                
+      20 +  end                                                          
+      21  end
+
+● Verde: 37 tests, y bin/verify sigue todo OK. Me queda una ambigüedad nueva que
+  conviene revisar: dos instancias con el mismo símbolo pero precios distintos.
+
+● Bash(ruby -Ilib -e 'require "stock"; require "portfolio"; p
+      Portfolio.new(holdings: { Stock.new("META", 100) => 1 },
+      target_allocation: { Stock.new("META", 120) => 1…)
+  ⎿  [[:sell, "META", 100, (1/2)], [:buy, "AAPL", 50, (1/1)]]
+
+● Gana el precio de la instancia que está en las posiciones (100) y el 120 se
+  ignora sin aviso. Lo dejo documentado como nuevo pendiente en vez de decidirlo
+  por ti:
+
+● Bash(python3 - <<'EOF'
+      p = "CLAUDE.md"…)
+  ⎿  148:1. **Pesos `Float` en la distribución.** Hoy se exige suma exacta
+     a 1, por lo
+     151:2. **Mismo símbolo con precios distintos.** Desde el ciclo 14, si
+     … +8 lines (ctrl+o to expand)
+  ⎿  Updated CLAUDE.md +12 -6
+      56    cantidad 0 y se compra.
+      57  - La distribución objetivo usa objetos `Stock` como clave (no s
+          ímbolos), para
+      58    conocer el precio de una acción que todavía no se posee.
+      59 +- Dos `Stock` con el mismo símbolo son la misma acción: `==`, `
+         +eql?` y `hash`                                                 
+      60 +  dependen solo del símbolo, así que distintas instancias funci
+         +onan como la                                                   
+      61 +  misma clave en las posiciones y en la distribución.          
+      62 
+      63  ### Supuestos menores
+      64 
+     ...
+       97      en rojo primero (siete nuevos y los dos de `ArgumentError`
+            del constructor).
+       98      El arnés de evals se adaptó: la idempotencia cuenta como f
+           allida si el
+       99      estado resultante viola un guardrail.
+      100 +14. Igualdad de `Stock` por símbolo. **El test encontró el bug
+          +**: con otra                                                  
+      101 +    instancia de META en la distribución, el rebalanceo vendía
+          + las 6 META                                                   
+      102 +    poseídas y compraba 4 de la "otra" META, en vez de vender 
+          +2.                                                            
+      103 
+      104  Los tests que pasan sin cambios en el código (6 y 9) verifican
+            invariantes del
+      105  comportamiento ya construido; para no confiar en un test que n
+           unca falló, se
+     ...
+      142  ## Pendiente por decidir
+      143 
+      144  Casos que hoy no se validan ni se manejan. Cada uno sería un c
+           iclo TDD más.
+      139 -Los precios no positivos y las cantidades negativas ya están r
+          -esueltos por los                                              
+      140 -guardrails.                                                   
+      145 +Ya resueltos: precios no positivos y cantidades negativas (gua
+          +rdrails, ciclo                                                
+      146 +13) e identidad de `Stock` (igualdad por símbolo, ciclo 14).  
+      147 
+      148  1. **Pesos `Float` en la distribución.** Hoy se exige suma exa
+           cta a 1, por lo
+      149     que `[0.01, 0.29, 0.7]` se rechaza. Opciones: mantener el r
+           echazo, aceptar
+      150     una tolerancia (p. ej. `1e-9`), o convertir con `rationaliz
+           e`.
+      145 -2. **Identidad de `Stock`.** Las claves usan la identidad del 
+          -objeto: dos                                                   
+      146 -   `Stock.new("META", 100)` distintos son dos acciones diferen
+          -tes, y el                                                     
+      147 -   rebalanceo podría vender una y comprar la otra. Opciones: i
+          -gualdad por                                                   
+      148 -   símbolo (`eql?` y `hash`), o exigir una única instancia por
+          - acción.                                                      
+      151 +2. **Mismo símbolo con precios distintos.** Desde el ciclo 14,
+          + si las posiciones                                            
+      152 +   tienen META a 100 y la distribución META a 120, se usa el p
+          +recio de la                                                   
+      153 +   instancia de las posiciones y el otro se ignora sin aviso. 
+          +Opciones: un                                                  
+      154 +   guardrail que rechace precios distintos para un mismo símbo
+          +lo, o dejarlo.                                                
+      155  3. **Referencia al hash recibido.** `Portfolio` guarda los has
+           hes sin copiarlos:
+      156     si quien lo llama los modifica después, el portfolio ve el
+           cambio. Los
+      157     guardrails bloquean los cambios que dejan datos inválidos,
+           pero no los
+
+● Listo: dos Stock con el mismo símbolo ahora cuentan como la misma acción, en
+  las posiciones y en la distribución. Quedó en el commit del ciclo 14; los 37
+  tests pasan y bin/verify da todo OK.
+
+  - Rojo: escribí los tests antes del arreglo y confirmaron el bug. Con otra
+    instancia de META en la distribución, el rebalanceo vendía las 6 META que
+    tenías y compraba 4 de la "otra" META. Lo correcto es vender 2.
+  - Verde: Stock compara solo por símbolo, así que dos instancias de META
+    cuentan como la misma clave en un hash.
+
+  Queda un pendiente nuevo: si las dos instancias tienen precios distintos (META
+  a 100 en las posiciones y a 120 en la distribución), se usa el de las
+  posiciones y el otro se ignora sin aviso. Lo dejé en la lista de pendientes de
+  CLAUDE.md. La opción natural sería un guardrail que lo rechace, pero eso lo
+  decides tú.
+
+  En CLAUDE.md también quedó:
+  - la decisión de diseño;
+  - el ciclo 14 en la bitácora;
+  - el pendiente de identidad marcado como resuelto.
+
+  Siguen pendientes 4 temas:
+  - pesos Float en la distribución;
+  - mismo símbolo con precios distintos;
+  - referencia al hash recibido;
+  - comisiones y monto mínimo por orden.
+
+✻ Cogitated for 37s · done 1:58
+
+❯ agrega el guardrail que rechace precios distintos para un mismo símbolo       
+
+● Ciclo 15, rojo. El guardrail va en rebalance, junto a los otros de precios,
+  porque los precios se leen en ese momento.
+
+● Bash(python3 - <<'EOF'
+      p = "test/guardrails_test.rb"…)
+  ⎿    1) Failure:
+     GuardrailsTest#test_blocks_same_symbol_with_different_prices [test/gua
+     rdrails_test.rb:56]:
+     … +3 lines (ctrl+o to expand)
+  ⎿  Updated test/guardrails_test.rb +10
+      47      assert_match "el precio de NVDA debe ser positivo: -5", err
+          or.message
+      48    end
+      49 
+      50 +  def test_blocks_same_symbol_with_different_prices            
+      51 +    portfolio = Portfolio.new(                                 
+      52 +      holdings: { Stock.new("META", 100) => 1 },               
+      53 +      target_allocation: { Stock.new("META", 120) => 1/2r, @aap
+         +l => 1/2r }                                                    
+      54 +    )                                                          
+      55 +                                                               
+      56 +    error = assert_raises(Portfolio::GuardrailViolation) { port
+         +folio.rebalance }                                              
+      57 +    assert_match "META tiene precios distintos: 100 y 120", err
+         +or.message                                                     
+      58 +  end                                                          
+      59 +                                                               
+      60    def test_blocks_selling_more_than_held
+      61      portfolio = with_faulty_orders(sell(@meta, 7), buy(@aapl, 1
+          4))
+      62 
+
+● Rojo. Verde: por cada acción de la distribución, busco la instancia guardada
+  en las posiciones (Hash#assoc devuelve la clave tal como quedó guardada) y
+  comparo los precios.
+
+● Bash(python3 - <<'EOF'
+      p = "lib/portfolio.rb"…)
+  ⎿  Finished in 0.043247s, 878.6788 runs/s, 1734.2345 assertions/s.
+     38 runs, 75 assertions, 0 failures, 0 errors, 0 skips
+     Todo OK · tolerancia: 0
+  ⎿  Updated lib/portfolio.rb +10
+      14      guard_allocation!
+      15      guard_quantities!
+      16      guard_prices!
+      17 +    guard_consistent_prices!                                   
+      18      orders = compute_orders
+      19      guard_no_oversell!(orders)
+      20      guard_balanced!(orders)
+     ...
+      50      end
+      51    end
+      52 
+      53 +  def guard_consistent_prices!                                 
+      54 +    @target_allocation.each_key do |stock|                     
+      55 +      held, = @holdings.assoc(stock)                           
+      56 +      next if held.nil? || held.current_price == stock.current_
+         +price                                                          
+      57 +                                                               
+      58 +      violation!("#{stock.symbol} tiene precios distintos: #{he
+         +ld.current_price} y #{stock.current_price}")                   
+      59 +    end                                                        
+      60 +  end                                                          
+      61 +                                                               
+      62    def guard_no_oversell!(orders)
+      63      orders.select { |order| order.side == :sell }.each do |orde
+          r|
+      64        held = @holdings.fetch(order.stock, 0)
+
+● Verde: 38 tests, y bin/verify sigue todo OK. Actualizo CLAUDE.md y hago el
+  commit:
+
+● Bash(python3 - <<'EOF'
+      p = "CLAUDE.md"…)
+  ⎿  150:Ya resueltos: precios no positivos y cantidades negativas (guardra
+     ils, ciclo
+     151-13) identidad de `Stock` (igualdad por símbolo, ciclo 14) y precio
+     … +18 lines (ctrl+o to expand)
+  ⎿  Updated CLAUDE.md +9 -7
+      100  14. Igualdad de `Stock` por símbolo. **El test encontró el bug
+           **: con otra
+      101      instancia de META en la distribución, el rebalanceo vendía
+            las 6 META
+      102      poseídas y compraba 4 de la "otra" META, en vez de vender
+           2.
+      103 +15. Guardrail de precios distintos para un mismo símbolo. Ante
+          +s se usaba en                                                 
+      104 +    silencio el precio de la instancia de las posiciones.     
+      105 
+      106  Los tests que pasan sin cambios en el código (6 y 9) verifican
+            invariantes del
+      107  comportamiento ya construido; para no confiar en un test que n
+           unca falló, se
+     ...
+      135    `rebalance` detecta hashes modificados después de construir.
+      136  - Entrada, solo en `rebalance`: todo precio (de acciones poseí
+           das y objetivo) es
+      137    positivo. El precio se lee al rebalancear porque cambia en e
+           l tiempo.
+      138 +- Entrada, solo en `rebalance`: si una acción aparece con inst
+          +ancias distintas                                              
+      139 +  en las posiciones y en la distribución (mismo símbolo), amba
+          +s deben tener el                                              
+      140 +  mismo precio. Si no, no hay forma de saber cuál usar.       
+      141  - Salida: ninguna venta supera lo que se tiene, y el valor ven
+           dido es igual al
+      142    comprado (exacto, tolerancia 0).
+      143  - Los guardrails de salida no se pueden activar con la API púb
+           lica mientras el
+     ...
+      148 
+      149  Casos que hoy no se validan ni se manejan. Cada uno sería un c
+           iclo TDD más.
+      150  Ya resueltos: precios no positivos y cantidades negativas (gua
+           rdrails, ciclo
+      146 -13) e identidad de `Stock` (igualdad por símbolo, ciclo 14).  
+      151 +13) identidad de `Stock` (igualdad por símbolo, ciclo 14) y pr
+          +ecios distintos                                               
+      152 +para un mismo símbolo (guardrail, ciclo 15).                  
+      153 
+      154  1. **Pesos `Float` en la distribución.** Hoy se exige suma exa
+           cta a 1, por lo
+      155     que `[0.01, 0.29, 0.7]` se rechaza. Opciones: mantener el r
+           echazo, aceptar
+      156     una tolerancia (p. ej. `1e-9`), o convertir con `rationaliz
+           e`.
+      151 -2. **Mismo símbolo con precios distintos.** Desde el ciclo 14,
+          - si las posiciones                                            
+      152 -   tienen META a 100 y la distribución META a 120, se usa el p
+          -recio de la                                                   
+      153 -   instancia de las posiciones y el otro se ignora sin aviso. 
+          -Opciones: un                                                  
+      154 -   guardrail que rechace precios distintos para un mismo símbo
+          -lo, o dejarlo.                                                
+      155 -3. **Referencia al hash recibido.** `Portfolio` guarda los has
+          -hes sin copiarlos:                                            
+      157 +2. **Referencia al hash recibido.** `Portfolio` guarda los has
+          +hes sin copiarlos:                                            
+      158     si quien lo llama los modifica después, el portfolio ve el
+           cambio. Los
+      159     guardrails bloquean los cambios que dejan datos inválidos,
+           pero no los
+      160     válidos. Opciones: `dup.freeze` en el constructor, o dejarl
+           o.
+      159 -4. **Comisiones y monto mínimo de orden.** Hoy no existen; el 
+          -rebalanceo puede                                              
+      161 +3. **Comisiones y monto mínimo de orden.** Hoy no existen; el 
+          +rebalanceo puede                                              
+      162     emitir órdenes muy pequeñas. Opciones: umbral mínimo por or
+           den, o costo por
+      163     operación que se descuente del valor total.
+     … +1 line (ctrl+o to expand)
+
+● Se me perdió una coma en la línea de "Ya resueltos". La corrijo dentro del
+  mismo commit:
+
+● Bash(sed -i '151s/^13) identidad/13), identidad/' CLAUDE.md && sed -n
+      '150,152p' CLAUDE.md && git commit -q -a --amend --no-edit && git log
+      --oneline | head -1 && gi…)
+  ⎿  Ya resueltos: precios no positivos y cantidades negativas (guardrails,
+      ciclo
+     13), identidad de `Stock` (igualdad por símbolo, ciclo 14) y precios d
+     … +3 lines (ctrl+o to expand)
+  ⎿  Updated CLAUDE.md +1 -1
+      148 
+      149  Casos que hoy no se validan ni se manejan. Cada uno sería un c
+           iclo TDD más.
+      150  Ya resueltos: precios no positivos y cantidades negativas (gua
+           rdrails, ciclo
+      151 -13) identidad de `Stock` (igualdad por símbolo, ciclo 14) y pr
+          -ecios distintos                                               
+      151 +13), identidad de `Stock` (igualdad por símbolo, ciclo 14) y p
+          +recios distintos                                              
+      152  para un mismo símbolo (guardrail, ciclo 15).
+      153 
+      154  1. **Pesos `Float` en la distribución.** Hoy se exige suma exa
+           cta a 1, por lo
+
+● Listo: si la misma acción aparece en las posiciones y en la distribución con
+  precios distintos, rebalance ahora lanza Portfolio::GuardrailViolation con el
+  mensaje META tiene precios distintos: 100 y 120. Antes usaba en silencio el
+  precio de las posiciones. Quedó en el commit del ciclo 15; los 38 tests pasan
+  y bin/verify sigue todo OK.
+
+  - Rojo → verde: primero el test bloqueando el caso de META a 100 y a 120, y
+    después el código que compara los dos precios.
+  - Dónde corre: solo en rebalance, junto a la validación de precios positivos,
+    porque los precios se leen al rebalancear. Si las dos instancias tienen el
+    mismo precio, sigue funcionando como en el ciclo 14.
+  - CLAUDE.md: el guardrail quedó en la sección de guardrails, el ciclo 15 en la
+    bitácora y el pendiente como resuelto.
+
+  Corregí una coma en CLAUDE.md rehaciendo ese último commit. Como todavía no lo
+  has subido a ningún remoto, no afecta a nadie más.
+
+  Quedan 3 pendientes por decidir:
+  1. Pesos Float en la distribución: se rechazan si no suman exactamente 1, sin
+     margen.
+  2. Referencia al hash recibido: si quien crea el portfolio modifica el hash
+     después, el portfolio ve el cambio. Los guardrails solo bloquean los
+     cambios que dejan datos inválidos.
+  3. Comisiones y monto mínimo por orden: no existen, así que el rebalanceo
+     puede emitir órdenes muy pequeñas.
+
+✻ Baked for 31s · done 2:00
+
+❯ resuelve la referencia al hash con dup.freeze en el constructor               
+
+● Ciclo 16, rojo: un test que modifica los hashes originales después de
+  construir el portfolio y espera que rebalance no cambie.
+
+● Bash(python3 - <<'EOF'
+      p = "test/portfolio_test.rb"…)
+  ⎿    1) Failure:
+     PortfolioTest#test_ignores_changes_to_given_hashes_after_construction
+     [test/portfolio_test.rb:110]:
+     … +11 lines (ctrl+o to expand)
+  ⎿  Updated test/portfolio_test.rb +15
+       98      ], portfolio.rebalance
+       99    end
+      100 
+      101 +  def test_ignores_changes_to_given_hashes_after_construction 
+      102 +    holdings = { @meta => 6, @aapl => 8 }                     
+      103 +    target = { @meta => Rational(2, 5), @aapl => Rational(3, 5
+          +) }                                                           
+      104 +    portfolio = Portfolio.new(holdings: holdings, target_alloc
+          +ation: target)                                                
+      105 +                                                              
+      106 +    holdings[@meta] = 100                                     
+      107 +    target[@meta] = Rational(3, 5)                            
+      108 +    target[@aapl] = Rational(2, 5)                            
+      109 +                                                              
+      110 +    assert_equal [                                            
+      111 +      Order.new(stock: @meta, side: :sell, quantity: 2),      
+      112 +      Order.new(stock: @aapl, side: :buy, quantity: 4)        
+      113 +    ], portfolio.rebalance                                    
+      114 +  end                                                         
+      115 +                                                              
+      116    def test_rejects_target_allocation_not_summing_one
+      117      assert_raises(Portfolio::GuardrailViolation) do
+      118        Portfolio.new(
+
+● Rojo: el portfolio vio los cambios y pidió vender 37.6 META. Verde:
+
+● Bash(sed -i 's/^    @holdings = holdings$/    @holdings =
+      holdings.dup.freeze/; s/^    @target_allocation = target_allocation$/
+      @target_allocation = target_alloca…)
+  ⎿    def initialize(holdings:, target_allocation:)
+         @holdings = holdings.dup.freeze
+         @target_allocation = target_allocation.dup.freeze
+     … +15 lines (ctrl+o to expand)
+  ⎿  Updated lib/portfolio.rb +2 -2
+       4    class GuardrailViolation < StandardError; end
+       5 
+       6    def initialize(holdings:, target_allocation:)
+       7 -    @holdings = holdings                                       
+       8 -    @target_allocation = target_allocation                     
+       7 +    @holdings = holdings.dup.freeze                            
+       8 +    @target_allocation = target_allocation.dup.freeze          
+       9      guard_allocation!
+      10      guard_quantities!
+      11    end
+
+● El test nuevo pasa, y dos tests de guardrails fallan porque dependían de un
+  caso que ya no puede ocurrir. Los elimino, ya que el test nuevo cubre que esos
+  cambios se ignoran. · summary
+
+● Bash(python3 - <<'EOF'
+      import re…)
+  ⎿  13:  def test_blocks_negative_quantity_at_construction
+     20:  def test_blocks_zero_price
+     27:  def test_blocks_negative_price_of_target_stock_not_held
+     … +6 lines (ctrl+o to expand)
+  ⎿  Updated test/guardrails_test.rb -16
+      10      @target = { @meta => 2/5r, @aapl => 3/5r }
+      11    end
+      12 
+      13 -  def test_blocks_allocation_changed_to_not_sum_one_after_const
+         -ruction                                                        
+      14 -    portfolio = Portfolio.new(holdings: @holdings, target_alloc
+         -ation: @target)                                                
+      15 -    @target[@aapl] = 1/5r                                      
+      16 -                                                               
+      17 -    error = assert_raises(Portfolio::GuardrailViolation) { port
+         -folio.rebalance }                                              
+      18 -    assert_match "la distribución objetivo debe sumar 1 y suma 
+         -3/5", error.message                                            
+      19 -  end                                                          
+      20 -                                                               
+      13    def test_blocks_negative_quantity_at_construction
+      14      error = assert_raises(Portfolio::GuardrailViolation) do
+      15        Portfolio.new(holdings: { @meta => -3, @aapl => 8 }, targ
+          et_allocation: @target)
+     ...
+      17      assert_match "la cantidad de META no puede ser negativa: -3
+          ", error.message
+      18    end
+      19 
+      28 -  def test_blocks_negative_quantity_set_after_construction     
+      29 -    portfolio = Portfolio.new(holdings: @holdings, target_alloc
+         -ation: @target)                                                
+      30 -    @holdings[@aapl] = -1                                      
+      31 -                                                               
+      32 -    error = assert_raises(Portfolio::GuardrailViolation) { port
+         -folio.rebalance }                                              
+      33 -    assert_match "la cantidad de AAPL no puede ser negativa: -1
+         -", error.message                                               
+      34 -  end                                                          
+      35 -                                                               
+      20    def test_blocks_zero_price
+      21      portfolio = Portfolio.new(holdings: { Stock.new("META", 0)
+          => 1 }, target_allocation: { @aapl => 1 })
+      22 
+
+● Verde: 37 pruebas pasan (descontando las 2 obsoletas) y bin/verify está en
+  orden. Ahora compruebo si la revalidación de la distribución en rebalance
+  sigue teniendo efecto antes de tocar la documentación. · summary
+● Bash(cp lib/portfolio.rb /tmp/claude-1000/-home-gfiguero-Proyectos-fintual-por
+      tfolio/1f5a6a02-847c-4645-814f-af3d80d9133f/scratchpad/p.rb && sed -i
+      '14,15d' lib/port…)
+  ⎿    def rebalance
+         guard_prices!
+         guard_consistent_prices!
+     … +14 lines (ctrl+o to expand)
+
+● Confirmé: quitar esas dos llamadas de rebalance no rompe los 37 tests, así que
+  son redundantes. Las dejé porque "ambos lugares" fue decisión tuya; lo
+  documento y te dejo decidir. Ahora actualizo CLAUDE.md y hago el commit. 
+  · summary
+
+● Bash(sed -n '130,137p' CLAUDE.md && python3 - <<'EOF'
+      p = "CLAUDE.md"…)
+  ⎿  `Portfolio::GuardrailViolation` con un mensaje que nombra la acción y
+     los
+     valores. Nunca corrige: bloquea.
+     … +28 lines (ctrl+o to expand)
+  ⎿  Updated CLAUDE.md +17 -7
+      63  ### Supuestos menores
+      64 
+      65  - `rebalance` es puro: calcula órdenes y no modifica el portfol
+          io.
+      66 +- El portfolio guarda copias congeladas de los hashes recibidos
+         +: cambios                                                      
+      67 +  posteriores en los originales no lo afectan.                 
+      68  - Se rebalancea sobre el valor total actual, sin aportes ni ret
+          iros; lo vendido
+      69    financia exactamente lo comprado.
+      70  - Sin comisiones ni monto mínimo; no se emiten órdenes de canti
+          dad 0.
+     ...
+      104      poseídas y compraba 4 de la "otra" META, en vez de vender
+           2.
+      105  15. Guardrail de precios distintos para un mismo símbolo. Ante
+           s se usaba en
+      106      silencio el precio de la instancia de las posiciones.
+      107 +16. El constructor guarda `dup.freeze` de los hashes: modifica
+          +r los originales                                              
+      108 +    después de construir ya no afecta al portfolio (en rojo pe
+          +día vender 37.6                                               
+      109 +    META). Se eliminaron dos tests de guardrails que modificab
+          +an los hashes                                                 
+      110 +    después de construir, porque ese escenario ya no puede ocu
+          +rrir.                                                         
+      111 
+      112  Los tests que pasan sin cambios en el código (6 y 9) verifican
+            invariantes del
+      113  comportamiento ya construido; para no confiar en un test que n
+           unca falló, se
+     ...
+      137  valores. Nunca corrige: bloquea.
+      138 
+      139  - Entrada, en `Portfolio.new` y otra vez en `rebalance`: la di
+           stribución suma 1,
+      134 -  ningún peso es negativo, ninguna cantidad es negativa. Repet
+          -irlas en                                                      
+      135 -  `rebalance` detecta hashes modificados después de construir.
+      140 +  ningún peso es negativo, ninguna cantidad es negativa. Desde
+          + el ciclo 16 el                                               
+      141 +  constructor guarda copias congeladas de los hashes, así que 
+          +la repetición en                                              
+      142 +  `rebalance` ya no se puede activar desde fuera: es redundant
+          +e (si se quita,                                               
+      143 +  todos los tests siguen pasando). Se mantiene por la decisión
+          + "ambos                                                       
+      144 +  lugares"; ver "Pendiente por decidir".                      
+      145  - Entrada, solo en `rebalance`: todo precio (de acciones poseí
+           das y objetivo) es
+      146    positivo. El precio se lee al rebalancear porque cambia en e
+           l tiempo.
+      147  - Entrada, solo en `rebalance`: si una acción aparece con inst
+           ancias distintas
+     ...
+      158  Casos que hoy no se validan ni se manejan. Cada uno sería un c
+           iclo TDD más.
+      159  Ya resueltos: precios no positivos y cantidades negativas (gua
+           rdrails, ciclo
+      160  13), identidad de `Stock` (igualdad por símbolo, ciclo 14) y p
+           recios distintos
+      152 -para un mismo símbolo (guardrail, ciclo 15).                  
+      161 +para un mismo símbolo (guardrail, ciclo 15) y referencia a los
+          + hashes                                                       
+      162 +recibidos (`dup.freeze`, ciclo 16).                           
+      163 
+      164  1. **Pesos `Float` en la distribución.** Hoy se exige suma exa
+           cta a 1, por lo
+      165     que `[0.01, 0.29, 0.7]` se rechaza. Opciones: mantener el r
+           echazo, aceptar
+     … +12 lines (ctrl+o to expand)
+
+● Corrijo una "y" repetida en la línea de resueltos dentro del mismo commit:
+
+● Bash(sed -i 's/(igualdad por símbolo, ciclo 14) y precios distintos/(igualdad
+      por símbolo, ciclo 14), precios distintos/' CLAUDE.md && grep -n -A3 '^Ya
+      resueltos' CL…)
+  ⎿  159:Ya resueltos: precios no positivos y cantidades negativas (guardra
+     ils, ciclo
+     160-13), identidad de `Stock` (igualdad por símbolo, ciclo 14), precio
+     … +5 lines (ctrl+o to expand)
+  ⎿  Updated CLAUDE.md +1 -1
+      157 
+      158  Casos que hoy no se validan ni se manejan. Cada uno sería un c
+           iclo TDD más.
+      159  Ya resueltos: precios no positivos y cantidades negativas (gua
+           rdrails, ciclo
+      160 -13), identidad de `Stock` (igualdad por símbolo, ciclo 14) y p
+          -recios distintos                                              
+      160 +13), identidad de `Stock` (igualdad por símbolo, ciclo 14), pr
+          +ecios distintos                                               
+      161  para un mismo símbolo (guardrail, ciclo 15) y referencia a los
+            hashes
+      162  recibidos (`dup.freeze`, ciclo 16).
+      163 
+
+● Listo: el constructor guarda copias congeladas (dup.freeze) de las posiciones
+  y de la distribución, así que modificar los hashes originales después de crear
+  el portfolio ya no lo afecta. Quedó en el commit del ciclo 16; los 37 tests
+  pasan y bin/verify sigue todo OK.
+
+  - Rojo: el test modifica los hashes después de construir. Antes del arreglo,
+    el portfolio veía el cambio y pedía vender 37.6 META en vez de 2.
+  - Verde: con las copias, rebalance devuelve las órdenes originales (vender 2
+    META, comprar 4 AAPL).
+  - Tests eliminados: dos tests de guardrails modificaban los hashes después de
+    construir, justo para activar la revalidación en rebalance. Ese escenario ya
+    no puede ocurrir, así que los saqué. El test nuevo cubre ese mismo
+    comportamiento.
+  - Commit rehecho: corregí una "y" repetida en CLAUDE.md dentro del mismo
+    commit. Como todavía no está en ningún remoto, no afecta a nadie más.
+
+  Efecto secundario: la segunda revisión de distribución y cantidades dentro de
+  rebalance quedó sobrando. La saqué a modo de prueba y los 37 tests siguieron
+  pasando: ya no hay forma de activarla desde fuera. La dejé en el código porque
+  "ambos lugares" fue decisión tuya, y la agregué como pendiente en CLAUDE.md.
+
+  Quedan 3 pendientes por decidir:
+  1. Pesos Float en la distribución: se rechazan si no suman exactamente 1, sin
+     margen.
+  2. Revalidación redundante en rebalance: quitarla o mantenerla como defensa
+     extra sin un test que la cubra. Recomiendo quitarla: es código que ningún
+     test puede ejercitar, y las validaciones siguen en el constructor.
+  3. Comisiones y monto mínimo por orden: no existen, así que el rebalanceo
+     puede emitir órdenes muy pequeñas.
+
+✻ Cogitated for 57s · done 2:01
+
+❯ quita la revalidación redundante de rebalance                                 
+
+● Bash(python3 - <<'EOF'
+      p = "lib/portfolio.rb"…)
+  ⎿    def rebalance
+         guard_prices!
+         guard_consistent_prices!
+     … +26 lines (ctrl+o to expand)
+  ⎿  Updated lib/portfolio.rb -2
+      11    end
+      12 
+      13    def rebalance
+      14 -    guard_allocation!                                          
+      15 -    guard_quantities!                                          
+      14      guard_prices!
+      15      guard_consistent_prices!
+      16      orders = compute_orders
+  ⎿  Updated CLAUDE.md +11 -13
+      108      después de construir ya no afecta al portfolio (en rojo pe
+           día vender 37.6
+      109      META). Se eliminaron dos tests de guardrails que modificab
+           an los hashes
+      110      después de construir, porque ese escenario ya no puede ocu
+           rrir.
+      111 +17. Refactor: se quita de `rebalance` la revalidación de distr
+          +ibución y                                                     
+      112 +    cantidades, que desde el ciclo 16 no tenía efecto observab
+          +le. Los tests no                                              
+      113 +    cambian y siguen en verde.                                
+      114 
+      115  Los tests que pasan sin cambios en el código (6 y 9) verifican
+            invariantes del
+      116  comportamiento ya construido; para no confiar en un test que n
+           unca falló, se
+     ...
+      139  `Portfolio::GuardrailViolation` con un mensaje que nombra la a
+           cción y los
+      140  valores. Nunca corrige: bloquea.
+      141 
+      139 -- Entrada, en `Portfolio.new` y otra vez en `rebalance`: la di
+          -stribución suma 1,                                            
+      140 -  ningún peso es negativo, ninguna cantidad es negativa. Desde
+          - el ciclo 16 el                                               
+      141 -  constructor guarda copias congeladas de los hashes, así que 
+          -la repetición en                                              
+      142 -  `rebalance` ya no se puede activar desde fuera: es redundant
+          -e (si se quita,                                               
+      143 -  todos los tests siguen pasando). Se mantiene por la decisión
+          - "ambos                                                       
+      144 -  lugares"; ver "Pendiente por decidir".                      
+      142 +- Entrada, en `Portfolio.new`: la distribución suma 1, ningún 
+          +peso es                                                       
+      143 +  negativo, ninguna cantidad es negativa. Como el constructor 
+          +guarda copias                                                 
+      144 +  congeladas de los hashes (ciclo 16), estos datos no pueden c
+          +ambiar después                                                
+      145 +  y no hace falta revalidarlos en `rebalance` (se quitó en el 
+          +ciclo 17).                                                    
+      146  - Entrada, solo en `rebalance`: todo precio (de acciones poseí
+           das y objetivo) es
+      147    positivo. El precio se lee al rebalancear porque cambia en e
+           l tiempo.
+      148  - Entrada, solo en `rebalance`: si una acción aparece con inst
+           ancias distintas
+     ...
+      159  Casos que hoy no se validan ni se manejan. Cada uno sería un c
+           iclo TDD más.
+      160  Ya resueltos: precios no positivos y cantidades negativas (gua
+           rdrails, ciclo
+      161  13), identidad de `Stock` (igualdad por símbolo, ciclo 14), pr
+           ecios distintos
+      161 -para un mismo símbolo (guardrail, ciclo 15) y referencia a los
+          - hashes                                                       
+      162 -recibidos (`dup.freeze`, ciclo 16).                           
+      162 +para un mismo símbolo (guardrail, ciclo 15), referencia a los 
+          +hashes                                                        
+      163 +recibidos (`dup.freeze`, ciclo 16) y revalidación redundante e
+          +n `rebalance`                                                 
+      164 +(quitada, ciclo 17).                                          
+      165 
+      166  1. **Pesos `Float` en la distribución.** Hoy se exige suma exa
+           cta a 1, por lo
+      167     que `[0.01, 0.29, 0.7]` se rechaza. Opciones: mantener el r
+           echazo, aceptar
+      168     una tolerancia (p. ej. `1e-9`), o convertir con `rationaliz
+           e`.
+      167 -2. **Revalidación redundante en `rebalance`.** Desde el ciclo 
+          -16 repetir en                                                 
+      168 -   `rebalance` las validaciones de distribución y cantidades n
+          -o tiene efecto                                                
+      169 -   observable. Opciones: quitarla (las validaciones quedan sol
+          -o en el                                                       
+     … +6 lines (ctrl+o to expand)
+
+● Quité la revalidación redundante: ahora la distribución y las cantidades se
+  validan solo en el constructor. Es un refactor sin cambios de comportamiento:
+  los 37 tests siguen pasando sin tocarlos y bin/verify da todo OK. Quedó en el
+  commit del ciclo 17.
+
+  rebalance ahora hace esto, en orden:
+  1. Valida los precios: que sean positivos y que el mismo símbolo no tenga dos
+     precios distintos.
+  2. Calcula las órdenes.
+  3. Revisa que no se venda más de lo que hay.
+  4. Revisa que las ventas y las compras cuadren.
+
+  En CLAUDE.md actualicé la sección de guardrails, agregué el ciclo 17 a la
+  bitácora y marqué el pendiente como resuelto.
+
+  Quedan 2 pendientes por decidir:
+  1. Pesos Float en la distribución: se rechazan si no suman exactamente 1, sin
+     margen.
+  2. Comisiones y monto mínimo por orden: no existen, así que el rebalanceo
+     puede emitir órdenes muy pequeñas.
+
+✻ Brewed for 14s · done 2:03
+
+❯ mantén el rechazo de pesos Float y documéntalo como decidido                  
+
+● Bash(python3 - <<'EOF'
+      p = "CLAUDE.md"…)
+  ⎿  ## Límites conocidos
+
+     Decisiones ya tomadas que dejan casos fuera de alcance a propósito.
+     … +58 lines (ctrl+o to expand)
+  ⎿  Updated CLAUDE.md +12 -6
+      130    ahora, convertir con `current_price.to_r` y redondear cantid
+           ades con una
+      131    tolerancia mayor que 0; ambas cambian el diseño. Los escenar
+           ios y los
+      132    portafolios aleatorios usan solo precios `Rational`.
+      133 +- **Pesos `Float` (decidido: se rechazan si no suman exactamen
+          +te 1).** La suma                                              
+      134 +  de la distribución se compara sin tolerancia, así que alguno
+          +s pesos `Float`                                               
+      135 +  que "deberían" sumar 1 se rechazan con `GuardrailViolation`:
+          + por ejemplo                                                  
+      136 +  `[0.01, 0.29, 0.7].sum` es `0.9999999999999999`. Es coherent
+          +e con la                                                      
+      137 +  tolerancia 0 del resto del proyecto: los pesos se expresan c
+          +omo `Rational`                                                
+      138 +  (`2/5r`) o enteros. Se descartaron aceptar una tolerancia (p
+          +. ej. `1e-9`) y                                               
+      139 +  convertir con `rationalize`, porque ambas aceptarían en sile
+          +ncio                                                          
+      140 +  distribuciones que no suman 1.                              
+      141  - **Solo fracciones de acción** (decisión 1). Operar con accio
+           nes enteras
+      142    requeriría una estrategia de redondeo y una tolerancia en la
+           s invariantes.
+      143 
+     ...
+      168  Ya resueltos: precios no positivos y cantidades negativas (gua
+           rdrails, ciclo
+      169  13), identidad de `Stock` (igualdad por símbolo, ciclo 14), pr
+           ecios distintos
+      170  para un mismo símbolo (guardrail, ciclo 15), referencia a los
+           hashes
+      163 -recibidos (`dup.freeze`, ciclo 16) y revalidación redundante e
+          -n `rebalance`                                                 
+      164 -(quitada, ciclo 17).                                          
+      171 +recibidos (`dup.freeze`, ciclo 16), revalidación redundante en
+          + `rebalance`                                                  
+      172 +(quitada, ciclo 17) y pesos `Float` (se mantiene el rechazo; v
+          +er "Límites                                                   
+      173 +conocidos").                                                  
+      174 
+      166 -1. **Pesos `Float` en la distribución.** Hoy se exige suma exa
+          -cta a 1, por lo                                               
+      167 -   que `[0.01, 0.29, 0.7]` se rechaza. Opciones: mantener el r
+          -echazo, aceptar                                               
+      168 -   una tolerancia (p. ej. `1e-9`), o convertir con `rationaliz
+          -e`.                                                           
+      169 -2. **Comisiones y monto mínimo de orden.** Hoy no existen; el 
+          -rebalanceo puede                                              
+      175 +1. **Comisiones y monto mínimo de orden.** Hoy no existen; el 
+          +rebalanceo puede                                              
+      176     emitir órdenes muy pequeñas. Opciones: umbral mínimo por or
+           den, o costo por
+      177     operación que se descuente del valor total.
+      178 
+
+● Listo: el rechazo de pesos Float quedó documentado como decidido en CLAUDE.md,
+  en un commit propio. No cambié código.
+
+  - Dónde quedó: en "Límites conocidos", junto a los precios Float. Explica la
+    regla (la suma de la distribución se compara exacta), el ejemplo [0.01, 
+    0.29, 0.7].sum → 0.9999999999999999, y que los pesos se escriben como
+    Rational (2/5r) o enteros. También dice por qué se descartaron las
+    alternativas: una tolerancia o rationalize aceptarían en silencio
+    distribuciones que no suman 1.
+  - Pendientes: salió de la lista y quedó marcado como resuelto.
+
+  Ningún test usa pesos Float, así que nada protege esta decisión si alguien
+  agrega una tolerancia más adelante. Si quieres, agrego un test de un ciclo que
+  fije el rechazo de [0.01, 0.29, 0.7].
+
+  Queda un solo pendiente: comisiones y monto mínimo por orden. Hoy no existen,
+  así que el rebalanceo puede emitir órdenes muy pequeñas.
+
+✻ Sautéed for 14s · done 2:05
+
+❯ sí, agrega el test que fije el rechazo de pesos Float                         
+
+● Este test va a pasar sin cambiar código, porque fija un comportamiento que ya
+  existe. Para comprobar que sirve, después le pongo temporalmente una
+  tolerancia a la validación y verifico que el test la detecta.
+
+● Bash(python3 - <<'EOF'
+      p = "test/guardrails_test.rb"…)
+  ⎿  Finished in 0.043978s, 864.0746 runs/s, 1659.9328 assertions/s.
+     38 runs, 73 assertions, 0 failures, 0 errors, 0 skips
+      lib/portfolio.rb | 2 +-
+     … +8 lines (ctrl+o to expand)
+  ⎿  Updated test/guardrails_test.rb +9
+  ⎿  (a git step in this command can move the working tree, so these may be
+     its changes, not edits) (ctrl+o to expand)
+
+● Bash(python3 - <<'EOF'
+      p = "CLAUDE.md"…)
+  ⎿  d8b0ec7 Ciclo 18: test que fija el rechazo de pesos Float
+  ⎿  Updated CLAUDE.md +5 -1
+      111  17. Refactor: se quita de `rebalance` la revalidación de distr
+           ibución y
+      112      cantidades, que desde el ciclo 16 no tenía efecto observab
+           le. Los tests no
+      113      cambian y siguen en verde.
+      114 +18. Test que fija el rechazo de pesos `Float` que no suman exa
+          +ctamente 1                                                    
+      115 +    (`[0.01, 0.29, 0.7]`). Pasó sin cambios; se validó con una
+          + mutación (una                                                
+      116 +    tolerancia de `1e-9` en la suma) que el test detecta.     
+      117 
+      118  Los tests que pasan sin cambios en el código (6 y 9) verifican
+            invariantes del
+      119  comportamiento ya construido; para no confiar en un test que n
+           unca falló, se
+     ...
+      140    tolerancia 0 del resto del proyecto: los pesos se expresan c
+           omo `Rational`
+      141    (`2/5r`) o enteros. Se descartaron aceptar una tolerancia (p
+           . ej. `1e-9`) y
+      142    convertir con `rationalize`, porque ambas aceptarían en sile
+           ncio
+      140 -  distribuciones que no suman 1.                              
+      143 +  distribuciones que no suman 1. Lo fija un test en           
+      144 +  `test/guardrails_test.rb` (ciclo 18).                       
+      145  - **Solo fracciones de acción** (decisión 1). Operar con accio
+           nes enteras
+      146    requeriría una estrategia de redondeo y una tolerancia en la
+           s invariantes.
+      147 
+
+● El rechazo de pesos Float ya tiene un test que lo protege. La suite pasa
+  completa (38 tests), bin/verify da todo OK y quedó todo en el commit del ciclo
+  18.
+
+  - El test: crear un portfolio con pesos 0.01, 0.29 y 0.7 debe lanzar
+    GuardrailViolation con el mensaje la distribución objetivo debe sumar 1 y 
+    suma 0.9999999999999999.
+  - Pasó sin tocar el código, porque el comportamiento ya existía. Para
+    confirmar que el test sirve, le puse temporalmente a la validación una
+    tolerancia de 1e-9, la alternativa que descartaste: el test falló. Después
+    lo dejé como estaba.
+  - CLAUDE.md: el límite de pesos Float ahora apunta a este test, y el ciclo 18
+    quedó en la bitácora.
+
+  Queda un solo pendiente: comisiones y monto mínimo por orden.
+
+✻ Cooked for 15s · done 2:05
+
+❯ que ventajas podría darnos fijar comisiones y monto mínimo por orden? es un   
+  feature requerido en la mayoría de los casos? que recomiendas hacer en este   
+  caso?                                                                         
+
+● En corto: en un sistema real se necesitan, pero en este ejercicio no los
+  implementaría. Los dejaría documentados como trabajo futuro, con el
+  razonamiento.
+
+  Qué ventajas darían
+
+  Monto mínimo por orden
+  - Evita órdenes absurdas. Hoy el rebalanceo puede pedir "compra 0.0003 META"
+    si la desviación es mínima, y una orden así cuesta más en comisiones y
+    diferencia de precios de lo que corrige.
+  - Reduce cuántas órdenes se generan. Muchos brokers además exigen un mínimo,
+    sobre todo para fracciones de acción.
+  - La versión más común en la práctica es una variante: bandas de tolerancia.
+    Solo se rebalancea si una acción se desvió más de X% del objetivo, no ante
+    cualquier diferencia.
+
+  Comisiones
+  - Hacen realista el rebalanceo. Con comisiones, "lo vendido = lo comprado"
+    deja de ser cierto, porque parte de la venta se va en costos.
+  - Permiten decidir si un rebalanceo vale la pena: si corregir un 0.5% de
+    desviación cuesta más de lo que aporta, conviene no hacerlo.
+
+  ¿Es un requisito en la mayoría de los casos?
+
+  - En producción: algún tipo de umbral (monto mínimo o bandas) aparece casi
+    siempre. Las comisiones dependen del broker; en varios mercados son cero. En
+    la práctica suele pesar más otro costo que no modelamos: los impuestos por
+    ganancia de capital al vender.
+  - En este ejercicio: no. El enunciado pide decir qué comprar y vender para
+    volver a la distribución, y eso ya está resuelto y bien verificado.
+
+  El costo para este diseño
+
+  Ninguna de las dos es un agregado inocente: rompen decisiones centrales que ya
+  tomaste.
+
+  - Monto mínimo: si se omiten órdenes chicas, los pesos finales ya no quedan
+    exactos. La tolerancia 0 de las invariantes deja de servir y hay que definir
+    una. Además, saltarse una venta chica puede dejar sin financiamiento una
+    compra, así que hay que decidir qué hacer con esa diferencia de caja.
+  - Comisiones: la comisión depende del tamaño de la orden y la orden depende de
+    la caja que queda después de comisiones. Eso es un cálculo circular: tiene
+    solución exacta si la comisión es un porcentaje, pero cambia la invariante
+    de autofinanciamiento (vendido = comprado + comisiones). Además obliga a
+    introducir la caja en el modelo, cosa que descartaste en la decisión 2.
+
+  Qué recomiendo
+
+  1. No implementarlo. El ejercicio apunta a una hora y ya va bastante más allá.
+     Un revisor de Fintual probablemente valora más un núcleo exacto y bien
+     razonado que un feature a medias que obligue a relajar la tolerancia 0.
+  2. Documentarlo como fuera de alcance, con una sección breve de trabajo
+     futuro:
+     - Por qué importa: órdenes muy chicas, costos e impuestos.
+     - Cómo se haría. Lo más simple sería un parámetro opcional min_trade_value:
+       con valor por defecto 0, para no romper nada. También explicaría cómo
+       cambiarían las invariantes: tolerancia de peso acotada por el mínimo, y
+       caja residual explícita.
+     - Por qué no se hizo: rompe la tolerancia 0 y obliga a modelar la caja.
+  3. Si quieres mostrar algo concreto, lo que mejor balancea valor y complejidad
+     es el monto mínimo opcional con valor por defecto 0. Antes tendrías que
+     decidir qué pasa con la caja que sobra al omitir órdenes. Eso sería una
+     conversación de diseño aparte, no un ciclo TDD rápido.
+
+  ¿Escribo la sección de trabajo futuro en CLAUDE.md y el README, y cierro el
+  pendiente como "fuera de alcance"?
+
+✻ Cogitated for 23s · done 2:07
+
+❯ sí, documéntalo como fuera de alcance en ambos archivos                       
+
+● Bash(python3 - <<'EOF'
+      p = "CLAUDE.md"…)
+  ⎿  ## Pendiente por decidir
+
+     No quedan decisiones pendientes. Ya resueltos: precios no positivos y
+     … +24 lines (ctrl+o to expand)
+  ⎿  Updated CLAUDE.md +31 -7
+      168 
+      169  ## Pendiente por decidir
+      170 
+      171 -Casos que hoy no se validan ni se manejan. Cada uno sería un c
+          -iclo TDD más.                                                 
+      172 -Ya resueltos: precios no positivos y cantidades negativas (gua
+          -rdrails, ciclo                                                
+      171 +No quedan decisiones pendientes. Ya resueltos: precios no posi
+          +tivos y cantidades negativas (guardrails, ciclo               
+      172  13), identidad de `Stock` (igualdad por símbolo, ciclo 14), pr
+           ecios distintos
+      173  para un mismo símbolo (guardrail, ciclo 15), referencia a los
+           hashes
+      174  recibidos (`dup.freeze`, ciclo 16), revalidación redundante en
+            `rebalance`
+      176 -(quitada, ciclo 17) y pesos `Float` (se mantiene el rechazo; v
+          -er "Límites                                                   
+      177 -conocidos").                                                  
+      175 +(quitada, ciclo 17), pesos `Float` (se mantiene el rechazo; ve
+          +r "Límites                                                    
+      176 +conocidos") y comisiones y monto mínimo de orden (fuera de alc
+          +ance; ver                                                     
+      177 +"Fuera de alcance").                                          
+      178 
+      179 -1. **Comisiones y monto mínimo de orden.** Hoy no existen; el 
+          -rebalanceo puede                                              
+      180 -   emitir órdenes muy pequeñas. Opciones: umbral mínimo por or
+          -den, o costo por                                              
+      181 -   operación que se descuente del valor total.                
+      179 +## Fuera de alcance: comisiones y monto mínimo de orden       
+      180 
+      181 +Decidido no implementarlo en este ejercicio. Queda como trabaj
+          +o futuro.                                                     
+      182 +                                                              
+      183 +**Por qué importaría.** Hoy `rebalance` puede emitir órdenes m
+          +uy pequeñas                                                   
+      184 +(p. ej. 0.0003 acciones) cuyo costo supera lo que corrigen, y 
+          +supone que                                                    
+      185 +operar no cuesta nada. En un sistema real se usa algún umbral 
+          +(monto mínimo por                                             
+      186 +orden o bandas: rebalancear solo si la desviación supera un X%
+          +) y se                                                        
+      187 +consideran costos de operar, incluidos impuestos por ganancia 
+          +de capital.                                                   
+      188 +                                                              
+      189 +**Por qué no se hizo.** El enunciado no lo pide, el ejercicio 
+          +apunta a una hora                                             
+      190 +y ambos rompen decisiones centrales:                          
+      191 +                                                              
+      192 +- Un monto mínimo deja pesos finales inexactos, así que las in
+          +variantes de peso                                             
+      193 +  necesitarían una tolerancia mayor que 0. Además, omitir una 
+          +venta pequeña                                                 
+      194 +  puede dejar sin financiar una compra: habría que modelar la 
+          +caja residual,                                                
+      195 +  que se descartó en la decisión 2.                           
+      196 +- Las comisiones rompen "vendido = comprado" (pasa a ser vendi
+          +do = comprado +                                               
+      197 +  comisiones) y crean una dependencia circular: la comisión de
+          +pende del tamaño                                              
+      198 +  de la orden y el tamaño depende de la caja que queda tras co
+          +misiones. Con una                                             
+      199 +  comisión proporcional se resuelve de forma exacta, pero camb
+          +ia el modelo.                                                 
+      200 +                                                              
+     … +9 lines (ctrl+o to expand)
+  ⎿  Updated README.md +8
+      47 
+      48  Los tests y las evals corren antes de publicar y demuestran que
+           el código es correcto con los casos que elegimos.
+      49  Los guardrails corren en cada llamada a `rebalance`, con datos
+          reales, y bloquean con `Portfolio::GuardrailViolation` cualquie
+          r entrada o resultado inválido que los tests no anticiparon.
+      50 +                                                               
+      51 +## Fuera de alcance                                            
+      52 +                                                               
+      53 +Comisiones y monto mínimo por orden. Hoy `rebalance` puede emit
+         +ir órdenes muy                                                 
+      54 +pequeñas y supone que operar no cuesta nada. Agregarlos obligar
+         +ía a aceptar                                                   
+      55 +pesos finales inexactos (tolerancia mayor que 0) y a modelar la
+         + caja residual,                                                
+      56 +así que quedan como trabajo futuro: el diseño y cómo cambiarían
+         + las                                                           
+      57 +invariantes están en [CLAUDE.md](CLAUDE.md).                   
+
+● Rearmo una línea demasiado larga en "Pendiente por decidir" y la corrijo
+  dentro del mismo commit:
+● Bash(python3 - <<'EOF'
+      p = "CLAUDE.md"…)
+  ⎿  ## Pendiente por decidir
+
+     No quedan decisiones pendientes. Ya resueltos: precios no positivos y
+     … +11 lines (ctrl+o to expand)
+  ⎿  Updated CLAUDE.md +2 -2
+      168 
+      169  ## Pendiente por decidir
+      170 
+      171 -No quedan decisiones pendientes. Ya resueltos: precios no posi
+          -tivos y cantidades negativas (guardrails, ciclo               
+      172 -13), identidad de `Stock` (igualdad por símbolo, ciclo 14), pr
+          -ecios distintos                                               
+      171 +No quedan decisiones pendientes. Ya resueltos: precios no posi
+          +tivos y                                                       
+      172 +cantidades negativas (guardrails, ciclo 13), identidad de `Sto
+          +ck` (igualdad por símbolo, ciclo 14), precios distintos       
+      173  para un mismo símbolo (guardrail, ciclo 15), referencia a los
+           hashes
+      174  recibidos (`dup.freeze`, ciclo 16), revalidación redundante en
+            `rebalance`
+      175  (quitada, ciclo 17), pesos `Float` (se mantiene el rechazo; ve
+           r "Límites
+
+● Bash(python3 - <<'EOF'
+      import textwrap…)
+  ⎿  ## Pendiente por decidir
+
+     No quedan decisiones pendientes. Ya resueltos: precios no positivos y
+     … +14 lines (ctrl+o to expand)
+  ⎿  Updated CLAUDE.md +6 -6
+      169  ## Pendiente por decidir
+      170 
+      171  No quedan decisiones pendientes. Ya resueltos: precios no posi
+           tivos y
+      172 -cantidades negativas (guardrails, ciclo 13), identidad de `Sto
+          -ck` (igualdad por símbolo, ciclo 14), precios distintos       
+      173 -para un mismo símbolo (guardrail, ciclo 15), referencia a los 
+          -hashes                                                        
+      174 -recibidos (`dup.freeze`, ciclo 16), revalidación redundante en
+          - `rebalance`                                                  
+      175 -(quitada, ciclo 17), pesos `Float` (se mantiene el rechazo; ve
+          -r "Límites                                                    
+      176 -conocidos") y comisiones y monto mínimo de orden (fuera de alc
+          -ance; ver                                                     
+      177 -"Fuera de alcance").                                          
+      172 +cantidades negativas (guardrails, ciclo 13), identidad de `Sto
+          +ck` (igualdad por                                             
+      173 +símbolo, ciclo 14), precios distintos para un mismo símbolo (g
+          +uardrail, ciclo                                               
+      174 +15), referencia a los hashes recibidos (`dup.freeze`, ciclo 16
+          +), revalidación                                               
+      175 +redundante en `rebalance` (quitada, ciclo 17), pesos `Float` (
+          +se mantiene el                                                
+      176 +rechazo; ver "Límites conocidos") y comisiones y monto mínimo 
+          +de orden (fuera                                               
+      177 +de alcance; ver "Fuera de alcance").                          
+      178 
+      179  ## Fuera de alcance: comisiones y monto mínimo de orden
+      180 
+
+● Las comisiones y el monto mínimo por orden quedaron documentados como fuera de
+  alcance en CLAUDE.md y en el README. Con eso no queda nada pendiente por
+  decidir. No toqué código; los 38 tests siguen pasando y todo quedó en un
+  commit.
+
+  CLAUDE.md tiene una sección nueva, "Fuera de alcance: comisiones y monto
+  mínimo de orden", con tres partes:
+  - Por qué importaría: órdenes muy pequeñas cuyo costo supera lo que corrigen,
+    umbrales o bandas, y costos de operar, incluidos los impuestos.
+  - Por qué no se hizo: el enunciado no lo pide y rompe dos decisiones
+    centrales. Un monto mínimo obliga a usar una tolerancia mayor que 0 y a
+    modelar la caja que sobra. Las comisiones rompen "lo vendido = lo comprado"
+    y crean un cálculo circular.
+  - Cómo se haría: un parámetro opcional min_trade_value: con valor por defecto
+    0, después de decidir qué pasa con la caja que sobra y de redefinir las
+    invariantes.
+
+  "Pendiente por decidir" ahora dice que no quedan decisiones pendientes y lista
+  lo que se resolvió y en qué ciclo.
+
+  El README tiene una sección corta, "Fuera de alcance", que lo resume en un
+  párrafo y enlaza a CLAUDE.md para el detalle.
+
+  Rearmé un párrafo de CLAUDE.md que quedó con una línea demasiado larga y lo
+  incluí en el mismo commit. No hay nada subido a un remoto, así que no afecta a
+  nadie más.
+
+✻ Crunched for 26s · done 2:08
