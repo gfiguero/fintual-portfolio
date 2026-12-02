@@ -9,7 +9,8 @@ Ejercicio de postulación a Fintual: una clase `Portfolio` con una colección de
 - Ruby + Minitest, desarrollado con TDD estricto: rojo → verde → refactor.
 - Un commit por ciclo TDD, para que el historial muestre el razonamiento.
 - **Sin comentarios en el código.** Toda explicación vive en este archivo.
-- Correr los tests: `ruby -Ilib -Itest test/portfolio_test.rb`
+- Correr los tests: `rake`. Reporte de evals: `bin/verify` (el shebang es la
+  única línea con `#`, necesaria para ejecutarlo).
 
 ## API
 
@@ -84,6 +85,12 @@ Cada ciclo es un commit (`git log --reverse`).
 8. Peso negativo → `ArgumentError`.
 9. `rebalance` no muta. Pasó sin cambios; se validó con una mutación.
 
+10. Verificador de invariantes (`evals/invariants.rb`). Cada invariante tiene
+    un test con órdenes incorrectas que demuestra que la detecta.
+11. Diez escenarios como datos (`evals/scenarios.rb`). Todos pasaron sin
+    cambios en `Portfolio`.
+12. 500 portafolios aleatorios con semilla 42. Todos pasaron.
+
 Los tests que pasan sin cambios en el código (6 y 9) verifican invariantes del
 comportamiento ya construido; para no confiar en un test que nunca falló, se
 introdujo temporalmente un error en el código y se confirmó que el test lo
@@ -95,5 +102,19 @@ detecta.
   se deben usar `Rational`.
 - Un precio 0 produce `ZeroDivisionError`; no se valida.
 - No se validan cantidades negativas en `holdings`.
+- Precios `Float`: el cálculo deja de ser exacto. Con META a 0.1 y AAPL a 0.2,
+  3 META y 1 AAPL con objetivo 60/40 (ya balanceado) genera una venta de
+  5.55e-16 META y fallan cuatro invariantes. Pendiente de decisión.
 - `Portfolio` guarda la referencia al hash recibido: si quien lo llama lo
   modifica después, el portfolio ve el cambio.
+
+## Evals deterministas
+
+- `evals/invariants.rb`: `Invariants.check(holdings, target, orders)` devuelve
+  un `Report` con cada invariante y el error máximo de peso. `TOLERANCE = 0`.
+- `evals/scenarios.rb`: `SCENARIOS`, casos con `prices`, `holdings`, `target`
+  (por símbolo) y `expected` (lista `[lado, símbolo, cantidad]` o una clase de
+  error). Las cantidades esperadas se calculan a mano, no con `Portfolio`.
+- `evals/evaluation.rb`: construye los `Stock`, corre el rebalanceo, compara
+  con lo esperado y genera escenarios aleatorios (`SEED = 42`).
+- Justificación y tolerancias para lectores humanos: README.md.

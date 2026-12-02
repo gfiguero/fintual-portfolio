@@ -1,0 +1,49 @@
+#!/usr/bin/env ruby
+$LOAD_PATH.unshift(*%w[lib evals].map { |dir| File.expand_path("../#{dir}", __dir__) })
+require "evaluation"
+require "scenarios"
+
+def quantity(value) = value.denominator == 1 ? value.to_i.to_s : value.to_s
+
+def orders_text(orders)
+  return "—" if orders.empty?
+
+  orders.map { |o| "#{o.side == :sell ? 'vende' : 'compra'} #{o.stock.symbol} #{quantity(o.quantity)}" }.join(", ")
+end
+
+def invariants_text(report)
+  failed = report.results.reject { |_, ok| ok }.keys
+  failed.empty? ? "OK" : "FALLA: #{failed.join(', ')}"
+end
+
+def error_text(value) = value.zero? ? "0" : format("%.2e", value)
+
+rows = SCENARIOS.map do |scenario|
+  result = Evaluation.run(scenario)
+  expected = Evaluation.matches_expected?(scenario, result)
+  if result.error
+    [scenario[:name], result.error.class.name, expected ? "OK" : "FALLA", "n/a", "n/a", expected]
+  else
+    report = result.report
+    [scenario[:name], orders_text(result.orders), expected ? "OK" : "FALLA",
+     invariants_text(report), error_text(report.max_weight_error), expected && report.ok?]
+  end
+end
+
+random = Evaluation.random_scenarios(count: 500, seed: Evaluation::SEED).map { |s| Evaluation.run(s) }
+passed = random.count { |r| r.error.nil? && r.report.ok? }
+rows << ["500 aleatorios (semilla #{Evaluation::SEED})", "#{random.sum { |r| r.orders.size }} órdenes", "—",
+         passed == random.size ? "OK (#{passed}/#{random.size})" : "FALLA (#{passed}/#{random.size})",
+         error_text(random.filter_map { |r| r.report&.max_weight_error }.max), passed == random.size]
+
+header = ["Escenario", "Órdenes generadas", "Esperado", "Invariantes", "Error máx. peso"]
+table = [header, *rows.map { |row| row.first(5) }]
+widths = header.each_index.map { |i| table.map { |row| row[i].length }.max }
+table.each_with_index do |row, index|
+  puts row.each_with_index.map { |cell, i| cell.ljust(widths[i]) }.join(" | ")
+  puts widths.map { |w| "-" * w }.join("-|-") if index.zero?
+end
+
+all_ok = rows.all?(&:last)
+puts "\n#{all_ok ? 'Todo OK' : 'Hay fallas'} · tolerancia: #{Invariants::TOLERANCE}"
+exit(all_ok ? 0 : 1)
