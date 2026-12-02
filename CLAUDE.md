@@ -168,17 +168,41 @@ valores. Nunca corrige: bloquea.
 
 ## Pendiente por decidir
 
-Casos que hoy no se validan ni se manejan. Cada uno sería un ciclo TDD más.
-Ya resueltos: precios no positivos y cantidades negativas (guardrails, ciclo
-13), identidad de `Stock` (igualdad por símbolo, ciclo 14), precios distintos
-para un mismo símbolo (guardrail, ciclo 15), referencia a los hashes
-recibidos (`dup.freeze`, ciclo 16), revalidación redundante en `rebalance`
-(quitada, ciclo 17) y pesos `Float` (se mantiene el rechazo; ver "Límites
-conocidos").
+No quedan decisiones pendientes. Ya resueltos: precios no positivos y
+cantidades negativas (guardrails, ciclo 13), identidad de `Stock` (igualdad por
+símbolo, ciclo 14), precios distintos para un mismo símbolo (guardrail, ciclo
+15), referencia a los hashes recibidos (`dup.freeze`, ciclo 16), revalidación
+redundante en `rebalance` (quitada, ciclo 17), pesos `Float` (se mantiene el
+rechazo; ver "Límites conocidos") y comisiones y monto mínimo de orden (fuera
+de alcance; ver "Fuera de alcance").
 
-1. **Comisiones y monto mínimo de orden.** Hoy no existen; el rebalanceo puede
-   emitir órdenes muy pequeñas. Opciones: umbral mínimo por orden, o costo por
-   operación que se descuente del valor total.
+## Fuera de alcance: comisiones y monto mínimo de orden
+
+Decidido no implementarlo en este ejercicio. Queda como trabajo futuro.
+
+**Por qué importaría.** Hoy `rebalance` puede emitir órdenes muy pequeñas
+(p. ej. 0.0003 acciones) cuyo costo supera lo que corrigen, y supone que
+operar no cuesta nada. En un sistema real se usa algún umbral (monto mínimo por
+orden o bandas: rebalancear solo si la desviación supera un X%) y se
+consideran costos de operar, incluidos impuestos por ganancia de capital.
+
+**Por qué no se hizo.** El enunciado no lo pide, el ejercicio apunta a una hora
+y ambos rompen decisiones centrales:
+
+- Un monto mínimo deja pesos finales inexactos, así que las invariantes de peso
+  necesitarían una tolerancia mayor que 0. Además, omitir una venta pequeña
+  puede dejar sin financiar una compra: habría que modelar la caja residual,
+  que se descartó en la decisión 2.
+- Las comisiones rompen "vendido = comprado" (pasa a ser vendido = comprado +
+  comisiones) y crean una dependencia circular: la comisión depende del tamaño
+  de la orden y el tamaño depende de la caja que queda tras comisiones. Con una
+  comisión proporcional se resuelve de forma exacta, pero cambia el modelo.
+
+**Cómo se haría.** Lo más simple sería un parámetro opcional
+`min_trade_value:` con valor por defecto 0, que no cambia el comportamiento
+actual. Antes habría que decidir qué hacer con la caja que queda al omitir
+órdenes y redefinir las invariantes: error de peso acotado por el mínimo y caja
+residual explícita en el autofinanciamiento.
 
 ## Evals deterministas
 

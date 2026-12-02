@@ -47,3 +47,11 @@ comprado y un segundo rebalanceo no genera órdenes.
 
 Los tests y las evals corren antes de publicar y demuestran que el código es correcto con los casos que elegimos.
 Los guardrails corren en cada llamada a `rebalance`, con datos reales, y bloquean con `Portfolio::GuardrailViolation` cualquier entrada o resultado inválido que los tests no anticiparon.
+
+## Fuera de alcance
+
+Comisiones y monto mínimo por orden. Hoy `rebalance` puede emitir órdenes muy
+pequeñas y supone que operar no cuesta nada. Agregarlos obligaría a aceptar
+pesos finales inexactos (tolerancia mayor que 0) y a modelar la caja residual,
+así que quedan como trabajo futuro: el diseño y cómo cambiarían las
+invariantes están en [CLAUDE.md](CLAUDE.md).
