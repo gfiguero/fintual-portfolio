@@ -28,4 +28,16 @@ class PortfolioTest < Minitest::Test
       Order.new(stock: @aapl, side: :buy, quantity: 4)
     ], portfolio.rebalance
   end
+
+  def test_buys_target_stock_not_held
+    portfolio = Portfolio.new(
+      holdings: { @meta => 10 },
+      target_allocation: { @meta => Rational(2, 5), @aapl => Rational(3, 5) }
+    )
+
+    assert_equal [
+      Order.new(stock: @meta, side: :sell, quantity: 6),
+      Order.new(stock: @aapl, side: :buy, quantity: 12)
+    ], portfolio.rebalance
+  end
 end

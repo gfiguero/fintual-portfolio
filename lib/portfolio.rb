@@ -8,19 +8,29 @@ class Portfolio
 
   def rebalance
     total = total_value
-    orders = @holdings.filter_map do |stock, quantity|
-      target_value = total * @target_allocation[stock]
-      delta = (target_value - quantity * stock.current_price) / stock.current_price
-      next if delta.zero?
-
-      Order.new(stock: stock, side: delta.negative? ? :sell : :buy, quantity: delta.abs)
-    end
+    orders = stocks.filter_map { |stock| order_for(stock, total) }
     orders.partition { |order| order.side == :sell }.flatten
   end
 
   private
 
+  def stocks
+    @holdings.keys | @target_allocation.keys
+  end
+
+  def order_for(stock, total)
+    target_value = total * @target_allocation[stock]
+    delta = (target_value - value_of(stock)) / stock.current_price
+    return if delta.zero?
+
+    Order.new(stock: stock, side: delta.negative? ? :sell : :buy, quantity: delta.abs)
+  end
+
+  def value_of(stock)
+    @holdings.fetch(stock, 0) * stock.current_price
+  end
+
   def total_value
-    @holdings.sum { |stock, quantity| quantity * stock.current_price }
+    @holdings.keys.sum { |stock| value_of(stock) }
   end
 end
