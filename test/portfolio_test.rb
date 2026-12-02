@@ -104,6 +104,19 @@ class PortfolioTest < Minitest::Test
     end
   end
 
+  def test_rebalance_does_not_mutate_portfolio
+    holdings = { @meta => 6, @aapl => 8 }
+    portfolio = Portfolio.new(
+      holdings: holdings,
+      target_allocation: { @meta => Rational(2, 5), @aapl => Rational(3, 5) }
+    )
+
+    first = portfolio.rebalance
+
+    assert_equal({ @meta => 6, @aapl => 8 }, holdings)
+    assert_equal first, portfolio.rebalance
+  end
+
   private
 
   def apply(orders, holdings)
