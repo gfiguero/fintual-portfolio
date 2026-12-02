@@ -98,15 +98,41 @@ detecta.
 
 ## Límites conocidos
 
-- Algunos pesos `Float` no suman exactamente 1 (`[0.01, 0.29, 0.7].sum != 1`) y se rechazan;
-  se deben usar `Rational`.
-- Un precio 0 produce `ZeroDivisionError`; no se valida.
-- No se validan cantidades negativas en `holdings`.
-- Precios `Float`: el cálculo deja de ser exacto. Con META a 0.1 y AAPL a 0.2,
-  3 META y 1 AAPL con objetivo 60/40 (ya balanceado) genera una venta de
-  5.55e-16 META y fallan cuatro invariantes. Pendiente de decisión.
-- `Portfolio` guarda la referencia al hash recibido: si quien lo llama lo
-  modifica después, el portfolio ve el cambio.
+Decisiones ya tomadas que dejan casos fuera de alcance a propósito.
+
+- **Precios `Float` (decidido: límite documentado).** El cálculo solo es exacto
+  con precios `Rational` o enteros. Con `Float` aparecen órdenes espurias: META
+  a 0.1 y AAPL a 0.2, 3 META y 1 AAPL con objetivo 60/40 (ya balanceado) genera
+  una venta de 5.55e-16 META y fallan cuatro invariantes. Se descartaron, por
+  ahora, convertir con `current_price.to_r` y redondear cantidades con una
+  tolerancia mayor que 0; ambas cambian el diseño. Los escenarios y los
+  portafolios aleatorios usan solo precios `Rational`.
+- **Solo fracciones de acción** (decisión 1). Operar con acciones enteras
+  requeriría una estrategia de redondeo y una tolerancia en las invariantes.
+
+## Pendiente por decidir
+
+Casos que hoy no se validan ni se manejan. Cada uno sería un ciclo TDD más.
+
+1. **Precio 0 o negativo.** Hoy un precio 0 lanza `ZeroDivisionError` y uno
+   negativo produce órdenes sin sentido. Opciones: `ArgumentError` al
+   construir el `Stock` o el `Portfolio`, o dejarlo.
+2. **Cantidades negativas en `holdings`** (posiciones cortas). Hoy se aceptan y
+   se rebalancean como si fueran válidas. Opciones: `ArgumentError`, o
+   soportar posiciones cortas explícitamente.
+3. **Pesos `Float` en la distribución.** Hoy se exige suma exacta a 1, por lo
+   que `[0.01, 0.29, 0.7]` se rechaza. Opciones: mantener el rechazo, aceptar
+   una tolerancia (p. ej. `1e-9`), o convertir con `rationalize`.
+4. **Identidad de `Stock`.** Las claves usan la identidad del objeto: dos
+   `Stock.new("META", 100)` distintos son dos acciones diferentes, y el
+   rebalanceo podría vender una y comprar la otra. Opciones: igualdad por
+   símbolo (`eql?` y `hash`), o exigir una única instancia por acción.
+5. **Referencia al hash recibido.** `Portfolio` guarda los hashes sin copiarlos:
+   si quien lo llama los modifica después, el portfolio ve el cambio.
+   Opciones: `dup.freeze` en el constructor, o dejarlo.
+6. **Comisiones y monto mínimo de orden.** Hoy no existen; el rebalanceo puede
+   emitir órdenes muy pequeñas. Opciones: umbral mínimo por orden, o costo por
+   operación que se descuente del valor total.
 
 ## Evals deterministas
 
