@@ -10,6 +10,15 @@ class GuardrailsTest < Minitest::Test
     @target = { @meta => 2/5r, @aapl => 3/5r }
   end
 
+  def test_blocks_float_weights_that_do_not_sum_exactly_one
+    nvda = Stock.new("NVDA", 10)
+
+    error = assert_raises(Portfolio::GuardrailViolation) do
+      Portfolio.new(holdings: @holdings, target_allocation: { @meta => 0.01, @aapl => 0.29, nvda => 0.7 })
+    end
+    assert_match "la distribución objetivo debe sumar 1 y suma 0.9999999999999999", error.message
+  end
+
   def test_blocks_negative_quantity_at_construction
     error = assert_raises(Portfolio::GuardrailViolation) do
       Portfolio.new(holdings: { @meta => -3, @aapl => 8 }, target_allocation: @target)

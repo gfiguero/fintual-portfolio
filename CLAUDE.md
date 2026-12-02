@@ -111,6 +111,9 @@ Cada ciclo es un commit (`git log --reverse`).
 17. Refactor: se quita de `rebalance` la revalidación de distribución y
     cantidades, que desde el ciclo 16 no tenía efecto observable. Los tests no
     cambian y siguen en verde.
+18. Test que fija el rechazo de pesos `Float` que no suman exactamente 1
+    (`[0.01, 0.29, 0.7]`). Pasó sin cambios; se validó con una mutación (una
+    tolerancia de `1e-9` en la suma) que el test detecta.
 
 Los tests que pasan sin cambios en el código (6 y 9) verifican invariantes del
 comportamiento ya construido; para no confiar en un test que nunca falló, se
@@ -137,7 +140,8 @@ Decisiones ya tomadas que dejan casos fuera de alcance a propósito.
   tolerancia 0 del resto del proyecto: los pesos se expresan como `Rational`
   (`2/5r`) o enteros. Se descartaron aceptar una tolerancia (p. ej. `1e-9`) y
   convertir con `rationalize`, porque ambas aceptarían en silencio
-  distribuciones que no suman 1.
+  distribuciones que no suman 1. Lo fija un test en
+  `test/guardrails_test.rb` (ciclo 18).
 - **Solo fracciones de acción** (decisión 1). Operar con acciones enteras
   requeriría una estrategia de redondeo y una tolerancia en las invariantes.
 
