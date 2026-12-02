@@ -86,6 +86,18 @@ class PortfolioTest < Minitest::Test
     assert_equal sold, bought
   end
 
+  def test_treats_distinct_instances_with_same_symbol_as_same_stock
+    portfolio = Portfolio.new(
+      holdings: { Stock.new("META", 100) => 6, @aapl => 8 },
+      target_allocation: { Stock.new("META", 100) => Rational(2, 5), @aapl => Rational(3, 5) }
+    )
+
+    assert_equal [
+      Order.new(stock: @meta, side: :sell, quantity: 2),
+      Order.new(stock: @aapl, side: :buy, quantity: 4)
+    ], portfolio.rebalance
+  end
+
   def test_rejects_target_allocation_not_summing_one
     assert_raises(Portfolio::GuardrailViolation) do
       Portfolio.new(

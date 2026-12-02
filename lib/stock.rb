@@ -9,4 +9,13 @@ class Stock
   def current_price
     @price
   end
+
+  def ==(other)
+    other.is_a?(Stock) && symbol == other.symbol
+  end
+  alias eql? ==
+
+  def hash
+    symbol.hash
+  end
 end

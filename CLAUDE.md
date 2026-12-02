@@ -56,6 +56,9 @@ exactamente, sin tolerancia.
   cantidad 0 y se compra.
 - La distribución objetivo usa objetos `Stock` como clave (no símbolos), para
   conocer el precio de una acción que todavía no se posee.
+- Dos `Stock` con el mismo símbolo son la misma acción: `==`, `eql?` y `hash`
+  dependen solo del símbolo, así que distintas instancias funcionan como la
+  misma clave en las posiciones y en la distribución.
 
 ### Supuestos menores
 
@@ -94,6 +97,9 @@ Cada ciclo es un commit (`git log --reverse`).
     en rojo primero (siete nuevos y los dos de `ArgumentError` del constructor).
     El arnés de evals se adaptó: la idempotencia cuenta como fallida si el
     estado resultante viola un guardrail.
+14. Igualdad de `Stock` por símbolo. **El test encontró el bug**: con otra
+    instancia de META en la distribución, el rebalanceo vendía las 6 META
+    poseídas y compraba 4 de la "otra" META, en vez de vender 2.
 
 Los tests que pasan sin cambios en el código (6 y 9) verifican invariantes del
 comportamiento ya construido; para no confiar en un test que nunca falló, se
@@ -136,16 +142,16 @@ valores. Nunca corrige: bloquea.
 ## Pendiente por decidir
 
 Casos que hoy no se validan ni se manejan. Cada uno sería un ciclo TDD más.
-Los precios no positivos y las cantidades negativas ya están resueltos por los
-guardrails.
+Ya resueltos: precios no positivos y cantidades negativas (guardrails, ciclo
+13) e identidad de `Stock` (igualdad por símbolo, ciclo 14).
 
 1. **Pesos `Float` en la distribución.** Hoy se exige suma exacta a 1, por lo
    que `[0.01, 0.29, 0.7]` se rechaza. Opciones: mantener el rechazo, aceptar
    una tolerancia (p. ej. `1e-9`), o convertir con `rationalize`.
-2. **Identidad de `Stock`.** Las claves usan la identidad del objeto: dos
-   `Stock.new("META", 100)` distintos son dos acciones diferentes, y el
-   rebalanceo podría vender una y comprar la otra. Opciones: igualdad por
-   símbolo (`eql?` y `hash`), o exigir una única instancia por acción.
+2. **Mismo símbolo con precios distintos.** Desde el ciclo 14, si las posiciones
+   tienen META a 100 y la distribución META a 120, se usa el precio de la
+   instancia de las posiciones y el otro se ignora sin aviso. Opciones: un
+   guardrail que rechace precios distintos para un mismo símbolo, o dejarlo.
 3. **Referencia al hash recibido.** `Portfolio` guarda los hashes sin copiarlos:
    si quien lo llama los modifica después, el portfolio ve el cambio. Los
    guardrails bloquean los cambios que dejan datos inválidos, pero no los
