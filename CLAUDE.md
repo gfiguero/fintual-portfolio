@@ -66,3 +66,34 @@ exactamente, sin tolerancia.
   liberan la caja que financia las compras.
 - `Stock#current_price` recibe el precio al construirse para que los tests sean
   deterministas; en producción consultaría una fuente de precios.
+
+## Bitácora TDD
+
+Cada ciclo es un commit (`git log --reverse`).
+
+1. Portfolio balanceado → sin órdenes. Implementación falsa (`[]`).
+2. Desbalanceado → vende y compra. Aparece el cálculo real y `Order`.
+3. Acción objetivo no poseída → se compra. Se recorre la unión de acciones.
+4. Acción fuera del objetivo → se vende entera. Peso implícito 0.
+5. Fracciones exactas. **Encontró un bug real**: con pesos enteros
+   (`{ meta => 1 }`) Ruby hacía división entera y truncaba 1/2 acción a 0.
+   Se corrigió usando `Rational(numerador, precio)`.
+6. Propiedad: aplicar las órdenes deja la distribución exacta y lo vendido
+   financia lo comprado. Pasó sin cambios; se validó con una mutación.
+7. Distribución que no suma 1 → `ArgumentError`.
+8. Peso negativo → `ArgumentError`.
+9. `rebalance` no muta. Pasó sin cambios; se validó con una mutación.
+
+Los tests que pasan sin cambios en el código (6 y 9) verifican invariantes del
+comportamiento ya construido; para no confiar en un test que nunca falló, se
+introdujo temporalmente un error en el código y se confirmó que el test lo
+detecta.
+
+## Límites conocidos
+
+- Pesos `Float` como `0.1 + 0.2 + 0.7` no suman exactamente 1 y se rechazan;
+  se deben usar `Rational`.
+- Un precio 0 produce `ZeroDivisionError`; no se valida.
+- No se validan cantidades negativas en `holdings`.
+- `Portfolio` guarda la referencia al hash recibido: si quien lo llama lo
+  modifica después, el portfolio ve el cambio.
