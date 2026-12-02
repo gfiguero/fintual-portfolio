@@ -10,27 +10,11 @@ class GuardrailsTest < Minitest::Test
     @target = { @meta => 2/5r, @aapl => 3/5r }
   end
 
-  def test_blocks_allocation_changed_to_not_sum_one_after_construction
-    portfolio = Portfolio.new(holdings: @holdings, target_allocation: @target)
-    @target[@aapl] = 1/5r
-
-    error = assert_raises(Portfolio::GuardrailViolation) { portfolio.rebalance }
-    assert_match "la distribución objetivo debe sumar 1 y suma 3/5", error.message
-  end
-
   def test_blocks_negative_quantity_at_construction
     error = assert_raises(Portfolio::GuardrailViolation) do
       Portfolio.new(holdings: { @meta => -3, @aapl => 8 }, target_allocation: @target)
     end
     assert_match "la cantidad de META no puede ser negativa: -3", error.message
-  end
-
-  def test_blocks_negative_quantity_set_after_construction
-    portfolio = Portfolio.new(holdings: @holdings, target_allocation: @target)
-    @holdings[@aapl] = -1
-
-    error = assert_raises(Portfolio::GuardrailViolation) { portfolio.rebalance }
-    assert_match "la cantidad de AAPL no puede ser negativa: -1", error.message
   end
 
   def test_blocks_zero_price

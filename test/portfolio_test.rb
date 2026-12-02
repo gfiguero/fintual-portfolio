@@ -98,6 +98,21 @@ class PortfolioTest < Minitest::Test
     ], portfolio.rebalance
   end
 
+  def test_ignores_changes_to_given_hashes_after_construction
+    holdings = { @meta => 6, @aapl => 8 }
+    target = { @meta => Rational(2, 5), @aapl => Rational(3, 5) }
+    portfolio = Portfolio.new(holdings: holdings, target_allocation: target)
+
+    holdings[@meta] = 100
+    target[@meta] = Rational(3, 5)
+    target[@aapl] = Rational(2, 5)
+
+    assert_equal [
+      Order.new(stock: @meta, side: :sell, quantity: 2),
+      Order.new(stock: @aapl, side: :buy, quantity: 4)
+    ], portfolio.rebalance
+  end
+
   def test_rejects_target_allocation_not_summing_one
     assert_raises(Portfolio::GuardrailViolation) do
       Portfolio.new(

@@ -4,8 +4,8 @@ class Portfolio
   class GuardrailViolation < StandardError; end
 
   def initialize(holdings:, target_allocation:)
-    @holdings = holdings
-    @target_allocation = target_allocation
+    @holdings = holdings.dup.freeze
+    @target_allocation = target_allocation.dup.freeze
     guard_allocation!
     guard_quantities!
   end
