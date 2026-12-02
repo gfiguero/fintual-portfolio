@@ -91,7 +91,7 @@ detecta.
 
 ## Límites conocidos
 
-- Pesos `Float` como `0.1 + 0.2 + 0.7` no suman exactamente 1 y se rechazan;
+- Algunos pesos `Float` no suman exactamente 1 (`[0.01, 0.29, 0.7].sum != 1`) y se rechazan;
   se deben usar `Rational`.
 - Un precio 0 produce `ZeroDivisionError`; no se valida.
 - No se validan cantidades negativas en `holdings`.
