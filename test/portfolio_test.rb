@@ -54,4 +54,16 @@ class PortfolioTest < Minitest::Test
       Order.new(stock: @aapl, side: :buy, quantity: 12)
     ], portfolio.rebalance
   end
+
+  def test_computes_exact_fractional_quantities
+    portfolio = Portfolio.new(
+      holdings: { @meta => 1, @aapl => 1 },
+      target_allocation: { @meta => 1 }
+    )
+
+    assert_equal [
+      Order.new(stock: @aapl, side: :sell, quantity: 1),
+      Order.new(stock: @meta, side: :buy, quantity: Rational(1, 2))
+    ], portfolio.rebalance
+  end
 end
