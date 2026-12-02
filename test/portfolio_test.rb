@@ -66,4 +66,32 @@ class PortfolioTest < Minitest::Test
       Order.new(stock: @meta, side: :buy, quantity: Rational(1, 2))
     ], portfolio.rebalance
   end
+
+  def test_applying_orders_reaches_target_and_is_self_financed
+    tsla = Stock.new("TSLA", 237)
+    nvda = Stock.new("NVDA", 131)
+    holdings = { @meta => 7, @aapl => 3, tsla => 11 }
+    target = { @meta => Rational(1, 3), @aapl => Rational(1, 6), nvda => Rational(1, 2) }
+    orders = Portfolio.new(holdings: holdings, target_allocation: target).rebalance
+
+    after = apply(orders, holdings)
+    total = after.sum { |stock, quantity| quantity * stock.current_price }
+    sold, bought = orders.partition { |order| order.side == :sell }.map do |side|
+      side.sum { |order| order.quantity * order.stock.current_price }
+    end
+
+    after.each do |stock, quantity|
+      assert_equal target.fetch(stock, 0), quantity * stock.current_price / total
+    end
+    assert_equal sold, bought
+  end
+
+  private
+
+  def apply(orders, holdings)
+    orders.each_with_object(holdings.dup) do |order, result|
+      signed = order.side == :sell ? -order.quantity : order.quantity
+      result[order.stock] = result.fetch(order.stock, 0) + signed
+    end
+  end
 end
